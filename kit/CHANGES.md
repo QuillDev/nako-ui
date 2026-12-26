@@ -37,3 +37,4 @@ The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0
 - `WindowHost.renderers`, `renderer` and `set_renderer` list what can draw here, say what drew a window, and pick one. Windows takes a new pick for windows opened later (`ui/host/abi.blood`, `ui/ui_host_abi.h`, `ui/ui_host_abi_gen.h`, `ui/linux/`, `android-host/`).
 - `web/js/window.js` can hand the module functions its packages import, such as a renderer's.
 - Updated `kit/` README and `AGENTS.md` package paths from upstream `pkg/` to `kit/`.
+- `ui/linux/wayland_linux.c`: hiding a window drops its `xdg_toplevel` and showing it makes a new one, since Hyprland never configures one that was unmapped.
