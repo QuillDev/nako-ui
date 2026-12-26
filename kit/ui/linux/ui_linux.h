@@ -234,6 +234,8 @@ void     ui_gpu_show_again(UiGpu *g);
 bool     ui_gpu_skipped(const UiGpu *g);
 // Whether the processor does the drawing.
 bool     ui_gpu_on_cpu(const UiGpu *g);
+// Which UI_RENDER_* drew the last frame, or 0.
+uint64_t ui_gpu_renderer(const UiGpu *g);
 bool     ui_gpu_register_face(UiGpu *g, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight);
 uint32_t ui_gpu_upload_image(UiGpu *g, uint32_t image, const uint8_t *rgba, uint64_t len, uint32_t w, uint32_t h);
 void     ui_gpu_release_image(UiGpu *g, uint32_t image);

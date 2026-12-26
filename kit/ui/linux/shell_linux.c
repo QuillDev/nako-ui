@@ -2035,6 +2035,11 @@ float blood_ui_ui_scale(uint64_t host) {
     return ui_scale_of(s);
 }
 
+uint64_t blood_ui_renderer(uint64_t host) {
+    BORROW_SHELL(s, host);
+    return s && !s->dead ? ui_gpu_renderer(s->gpu) : 0u;
+}
+
 // Capability-gated hooks (return 0 cleanly while their UI_CAP_* bits are unset on Linux).
 uint64_t blood_ui_register_hotkey(uint64_t host, uint64_t id, uint64_t key_code, uint64_t mods) {
     (void)host; (void)id; (void)key_code; (void)mods; return 0u;
@@ -2483,6 +2488,7 @@ float blood_ui_ui_scale(uint64_t host) {
     if (host != 0) errno = ENOSYS;
     return 1.0f;
 }
+uint64_t blood_ui_renderer(uint64_t host) { (void)host; return 0u; }
 uint64_t blood_ui_register_hotkey(uint64_t host, uint64_t id, uint64_t key_code, uint64_t mods) {
     (void)host; (void)id; (void)key_code; (void)mods; return 0u;
 }

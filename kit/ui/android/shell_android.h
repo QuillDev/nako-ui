@@ -12,5 +12,7 @@ void ui_android_event(uint32_t kind, uint32_t mods, int32_t a, int32_t b);
 void ui_android_on_field(bool active);
 void ui_android_on_theme(bool light);
 void ui_android_on_raise(void);
+// Take the window away, then give a fresh one.
+void ui_android_on_renew(void);
 uint64_t ui_android_clipboard_read(uint8_t *out, uint64_t cap);
 bool ui_android_clipboard_write(const uint8_t *text, uint64_t n);

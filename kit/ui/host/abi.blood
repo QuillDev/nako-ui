@@ -133,6 +133,10 @@ pub const WINDOW_LIGHT: u64 = 16384u64
 pub const WINDOW_TABBED: u64 = 32768u64
 /// FFI bitmask flag in `WindowHost.open` (`UI_WINDOW_FRAMELESS`): asks the system for no titlebar or borders.
 pub const WINDOW_FRAMELESS: u64 = 65536u64
+/// Bits for what draws a window, in `WindowHost.renderers`, `renderer` and `set_renderer`.
+pub const RENDER_VULKAN: u64 = 1u64
+pub const RENDER_METAL: u64 = 2u64
+pub const RENDER_CPU: u64 = 4u64
 /// Maximum simultaneous native windows (`UI_MAX_WINDOWS` in `ui_host_abi.h`).
 pub const MAX_WINDOWS: u64 = 16u64
 /// Flag bit in `WindowHost.present_frame` (`UI_PRESENT_OFFSCREEN`) to render into the offscreen
@@ -489,6 +493,13 @@ pub extern service WindowHost {
     fn window_display(host: u64, mut out: [ui.DisplayMetrics]) -> u64 = "blood_ui_window_display"
     fn set_ui_scale(host: u64, scale_milli: u64) -> u64 = "blood_ui_set_ui_scale"
     fn ui_scale(host: u64) -> f32 = "blood_ui_ui_scale"
+    /// Which `RENDER_*` this device can use. Asks the driver, so keep the answer.
+    fn renderers() -> u64 = "blood_ui_renderers"
+    /// Which `RENDER_*` drew the window's last frame, or `0` before there is one.
+    fn renderer(host: u64) -> u64 = "blood_ui_renderer"
+    /// Picks one for every window, or the best one for `0`. The CPU still steps in when a driver fails.
+    /// Returns `1` when open windows change too, and `0` when only new ones do.
+    fn set_renderer(kind: u64) -> u64 = "blood_ui_set_renderer"
 
     // --- Capability-gated (return 0 cleanly when their `CAP_*` bit is unset) ---
     fn register_hotkey(host: u64, id: u64, key_code: u64, mods: u64) -> u64 = "blood_ui_register_hotkey"

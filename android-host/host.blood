@@ -8,6 +8,7 @@ extern service Shell {
     fn open(handle: u64, detach: u64) -> u64 = "nako_android_open";
     fn handle(id: u64) -> u64 = "nako_android_handle";
     fn close() = "nako_android_close";
+    fn cpu() -> u32 = "nako_android_cpu";
     fn frame(flags: u64, mut view: View) -> u64 = "nako_android_frame";
     fn shape(run: ui.engine.TextRun, text: [u8], mut out: [vulkan.GlyphInst], mut clips: [ui.engine.ClipRect], mut count: u32, original: u32) -> u64 = "nako_android_shape";
     fn dirty(color: u32) -> u32 = "nako_android_dirty";
@@ -18,6 +19,7 @@ extern service Shell {
 linear struct Window {
     renderer: android_vulkan.Renderer
     used: [bool; 256] = [false; 256]
+    drew: u64 = 0
     glyphs: Vec<vulkan.GlyphInst>
     keys: Vec<u32>
     clips: Vec<ui.engine.ClipRect>
@@ -32,6 +34,7 @@ pub fn open(_w: u64, _h: u64, _title: [u8], _kind: u64) -> u64 {
             renderer: android_vulkan.Renderer.new(), glyphs: Vec.filled(vulkan.MOST_GLYPHS, blank),
             keys: Vec.filled(vulkan.MOST_GLYPHS, 0), clips: Vec.filled(vulkan.MOST_CLIPS, ui.engine.clip_rect(ui.Rect.new(0.0, 0.0, 0.0, 0.0)))
         }
+        win.renderer.prefer_cpu(Shell.cpu() != 0)
         let handle = match std.hot.try_box_new(move win) {
             .Ok(id) => id
             .Err(w) => { let Window { renderer, .. } = w; android_vulkan.Renderer.close(move renderer); return 0 }
@@ -58,9 +61,10 @@ pub fn close(id: u64) -> u64 {
 
 /// Called from poll before the old ANativeWindow is released. Keep images and fonts.
 @c_fn("nako_android_detach") pub fn detach(handle: u64) {
-    provide { std.Unsafe } { provide { vulkan.Driver } {
+    provide { std.Unsafe } { provide { Shell, vulkan.Driver } {
         let win = std.hot.box_take<Window>(handle)
         win.renderer.detach()
+        win.renderer.prefer_cpu(Shell.cpu() != 0)
         std.hot.box_put<Window>(handle, move win)
     } }
 }
@@ -174,7 +178,24 @@ pub fn present(id: u64, quads: [ui.engine.QuadInst], tris: [ui.engine.TriInst], 
         let .Some(frame) = host.kit_frame(view.w, view.h, view.scale, side.to_f32() / 256.0, quads, tris, pics, strokes,
             win.clips[0..count], win.glyphs[0..n], win.keys[0..n]) else { return 0 }
         win.sync()
-        if win.renderer.present_frame(window, frame).is_none() { return 0 }
+        let by = win.renderer.present_frame(window, frame) ?? return 0
+        win.drew = if by is .Cpu { ui.RENDER_CPU } else { ui.RENDER_VULKAN }
         1 + (std.perf.now_ns() - start) / 1000
     } }
+}
+
+@export("blood_ui_renderers")
+pub fn renderers() -> u64 {
+    provide { std.Unsafe } { provide { vulkan.Driver } { ui.RENDER_CPU | (if vulkan.available(true) { ui.RENDER_VULKAN } else { 0 }) } }
+}
+
+@export("blood_ui_renderer")
+pub fn renderer(id: u64) -> u64 {
+    provide { Shell } {
+        let handle = Shell.handle(id)
+        if handle == 0 { return 0 }
+        let win = std.hot.box_take<Window>(handle)
+        defer std.hot.box_put<Window>(handle, move win)
+        win.drew
+    }
 }

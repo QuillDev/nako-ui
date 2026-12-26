@@ -88,3 +88,19 @@ pub fn show(handle: u64, w: u32, h: u32, scale: f32, side: f32,
         2
     } }
 }
+
+@target(os: "linux")
+@export("nako_linux_vulkan")
+pub fn has_vulkan() -> u32 {
+    provide { std.Unsafe } { provide { vulkan.Driver } { if vulkan.available() { 1 } else { 0 } } }
+}
+
+@target(os: "linux")
+@export("nako_linux_prefer_cpu")
+pub fn prefer_cpu(handle: u64, on: u32) {
+    provide { std.Unsafe } { provide { vulkan.Driver } {
+        let win = std.hot.box_take<Window>(handle)
+        defer std.hot.box_put<Window>(handle, move win)
+        win.display.prefer_cpu(on != 0)
+    } }
+}

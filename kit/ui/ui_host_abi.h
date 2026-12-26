@@ -35,6 +35,11 @@
 #define UI_WINDOW_FULLSCREEN   2u
 #define UI_WINDOW_BARE         4u
 
+// What draws a window (blood_ui_renderers, blood_ui_renderer and blood_ui_set_renderer).
+#define UI_RENDER_VULKAN 1u
+#define UI_RENDER_METAL  2u
+#define UI_RENDER_CPU    4u
+
 // Per-process window handle table capacity (matches pkg/ui/ui_host_table.h; handles pack
 // ((gen << 32) | (slot + 1)) for ABA safety; 0 is invalid/full).
 #ifndef UI_MAX_WINDOWS
