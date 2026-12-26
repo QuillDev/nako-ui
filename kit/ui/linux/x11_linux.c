@@ -1037,6 +1037,19 @@ UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
     return s->gpu != NULL;
 }
 
+// Brings the keyboard state up to what an event says is held.
+static void x11_take_mods(LinuxShell *s, uint16_t held) {
+    uint32_t eff_group = x11_effective_group(held, s->x11_has_xkb, s->x11_mod_mode_switch);
+    uint8_t xkb_in_mods = (uint8_t)(held & 0xFFu);
+    if (s->x11_mods_valid && s->xkb_map) {
+        const uint8_t live_m[3] = { s->x11_mod_num_lock, s->x11_mod_level3, s->x11_mod_level5 };
+        const uint8_t xkb_m[3] = { s->x11_xkb_mod_num, s->x11_xkb_mod_level3, s->x11_xkb_mod_level5 };
+        uint8_t eff_lock = x11_effective_lock_mode(s->x11_mods_valid, s->x11_lock_mode, s->x11_has_xkb, s->x11_lock_map_empty, s->x11_xkb_shifted_caps_only);
+        xkb_in_mods = blood_linux_x11_mods(xkb_in_mods, live_m, 3, xkb_m, 3, s->x11_mod_preserve, eff_lock);
+    }
+    xkb_state_update_mask(s->xkb_st, xkb_in_mods, 0, 0, 0, 0, eff_group);
+}
+
 // X11's core modifier mask: Shift 1, Control 4, Mod1 (Alt) 8, Mod4 (Super) 64.
 UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
     X11ClipState *cs = x11_clip_find(s);
@@ -1067,15 +1080,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
                 &s->x11_has_rel, s->x11_last_rel_detail, s->x11_last_rel_time,
                 synthetic, (uint8_t)kp->detail, (uint32_t)kp->time, (uint32_t)XCB_CURRENT_TIME);
             if (!s->no_key && s->xkb_st) {
-                uint32_t eff_group = x11_effective_group(kp->state, s->x11_has_xkb, s->x11_mod_mode_switch);
-                uint8_t xkb_in_mods = (uint8_t)(kp->state & 0xFFu);
-                if (s->x11_mods_valid && s->xkb_map) {
-                    const uint8_t live_m[3] = { s->x11_mod_num_lock, s->x11_mod_level3, s->x11_mod_level5 };
-                    const uint8_t xkb_m[3] = { s->x11_xkb_mod_num, s->x11_xkb_mod_level3, s->x11_xkb_mod_level5 };
-                    uint8_t eff_lock = x11_effective_lock_mode(s->x11_mods_valid, s->x11_lock_mode, s->x11_has_xkb, s->x11_lock_map_empty, s->x11_xkb_shifted_caps_only);
-                    xkb_in_mods = blood_linux_x11_mods(xkb_in_mods, live_m, 3, xkb_m, 3, s->x11_mod_preserve, eff_lock);
-                }
-                xkb_state_update_mask(s->xkb_st, xkb_in_mods, 0, 0, 0, 0, eff_group);
+                x11_take_mods(s, kp->state);
                 xkb_keysym_t xkb_sym = xkb_state_key_get_one_sym(s->xkb_st, kp->detail);
                 bool core_override = false;
                 xkb_keysym_t core_sym = x11_lookup_core_keysym(s, kp->detail, kp->state, xkb_sym, &core_override);
@@ -1108,6 +1113,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
             if (!s->ignores_mouse) {
                 const xcb_button_press_event_t *bp = (const xcb_button_press_event_t *)ev;
                 if (bp->detail >= 1 && bp->detail <= 3) {
+                    if (!s->no_key && s->xkb_st) x11_take_mods(s, bp->state);
                     // X11 numbers them left, middle, right.
                     uint32_t button = bp->detail == 1 ? 0u : (bp->detail == 3 ? 1u : 2u);
                     push_button(s, type == XCB_BUTTON_PRESS ? EV_DOWN : EV_UP, button, bp->event_x / effective_scale(s), bp->event_y / effective_scale(s));

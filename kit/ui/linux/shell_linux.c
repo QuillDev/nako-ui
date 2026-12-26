@@ -220,6 +220,7 @@ UI_LINUX_INTERNAL void push_button(LinuxShell *s, uint32_t kind, uint32_t button
     s->ptr_y = y_pt;
     HostEvent ev;
     blood_linux_point(kind, button, x_pt, y_pt, mono_ns(), &ev);
+    if (s->xkb_st) ev.mods |= xkb_mods(s->xkb_st);
     push(s, ev);
 }
 
