@@ -68,7 +68,8 @@ pub fn Scene.bind_messages<Msg>(mut w: Scene<Msg>) {
 namespace ui.engine
 
 @derive(Copy)
-pub struct ScrollRange { key: u64, height: f32, most: f32 }
+/// `height` is what shows along the way it moves, which is sideways when `across` is set.
+pub struct ScrollRange { key: u64, height: f32, most: f32, across: bool = false }
 
 /// Unclipped presented bounds of one draggable or `View.on_input` node captured under a confirmed route stamp.
 @derive(Copy, Eq)
@@ -293,10 +294,8 @@ fn push_region(mut r: Routing, h: Hit, m: Membership, decl: Decl, laid: Laid, sh
     if h.kind is .Button { r.staged.tabs.push(target); r.staged.stops.push(tab_stop_of(decl, h.node.to_u64())) }
     if h.kind is .Scroll {
         let i = h.node.to_u64()
-        let height = scroll_viewport_h(decl, i, laid.target[i])
-        let extent = content_h_laid(decl, i, laid.target)
-        let most = if height > 0.0 { ui.nonneg_f32(extent - height) } else { 0.0 }
-        r.staged.scrolls.push(ScrollRange { key: h.id.bits, height, most })
+        let (height, most) = scroll_extent(decl, i, laid.target)
+        r.staged.scrolls.push(ScrollRange { key: h.id.bits, height, most, across: decl.scrolls_x(i) })
     } else if target.action == Action.Field.to_u32() {
         push_field(mut r, target, decl, laid, shown, fields, stops, mut slide)
     } else if is_draggable_node(decl, h.node.to_u64()) {
@@ -856,8 +855,7 @@ fn Scene.place_scrolls<Msg>(mut w: Scene<Msg>) {
     for i in 0..w.slab.v.decl.len() {
         if !(w.slab.v.decl.kind[i] is ui.engine.Kind.Scroll) { continue }
         let id = w.slab.v.decl.id[i]
-        let height = ui.engine.scroll_viewport_h(w.slab.v.decl, i, w.slab.laid.target[i])
-        let most = if height > 0.0 { ui.nonneg_f32(ui.engine.content_h_laid(w.slab.v.decl, i, w.slab.laid.target) - height) } else { 0.0 }
+        let (_, most) = ui.engine.scroll_extent(w.slab.v.decl, i, w.slab.laid.target)
         let at = w.eph.scroll_of(id)
         let to = at
         let whole = false
