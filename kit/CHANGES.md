@@ -37,3 +37,4 @@ The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0
 - `WindowHost.renderers`, `renderer` and `set_renderer` list what can draw here, say what drew a window, and pick one. Windows takes a new pick for windows opened later (`ui/host/abi.blood`, `ui/ui_host_abi.h`, `ui/ui_host_abi_gen.h`, `ui/linux/`, `android-host/`).
 - `web/js/window.js` can hand the module functions its packages import, such as a renderer's.
 - Updated `kit/` README and `AGENTS.md` package paths from upstream `pkg/` to `kit/`.
+- `FieldSpec.secret` is for passwords. The frame, screen readers and input methods get one dot per character, and copy and cut do nothing. `SECRET` marks the field for hosts (`ui/view.blood`, `ui/field/input.blood`, `ui/slab/field.blood`, `ui/a11y.blood`, `ui/ui_host_abi.h`, `web/js/abi.js`, `web/js/abi_check.js`).
