@@ -13,7 +13,7 @@ linear struct Window {
 @target(os: "macos")
 @export("mac_frame_open")
 pub fn mac_frame_open(layer: u64) -> u64 {
-    provide { metal.Metal } {
+    provide { metal.Metal, metal.Renderer } {
         let r = metal_frame.Renderer.new()
         if layer != 0 && !r.attach(layer) { metal_frame.Renderer.close(move r); return 0 }
         match std.hot.try_box_new<Window>(Window { output: move r, headless: layer == 0, offscreen: gfx.Resources.new(), surface: paint.Surface.new() }) {
@@ -26,7 +26,7 @@ pub fn mac_frame_open(layer: u64) -> u64 {
 @target(os: "macos")
 @export("mac_frame_close")
 pub fn mac_frame_close(handle: u64) {
-    provide { metal.Metal } {
+    provide { metal.Metal, metal.Renderer } {
         let window = std.hot.box_into_inner<Window>(handle)
         let Window { output, .. } = window; metal_frame.Renderer.close(move output)
     }
@@ -168,7 +168,7 @@ fn Type.symbol(mut t: Type, ctx: u64, r: ui.engine.IconRun, bytes: [u8]) needs {
 pub fn mac_frame_present(handle: u64, ctx: u64, w: u32, h: u32, scale: f32, side: f32,
     quads: [ui.engine.QuadInst], tris: [ui.engine.TriInst], icons: [ui.engine.IconRun], runs: [ui.engine.TextRun],
     bytes: [u8], strokes: [ui.engine.StrokeInst], images: [ui.engine.ImageInst], clips: [ui.engine.ClipRect]) -> u32 {
-    provide { metal.Metal, Text } {
+    provide { metal.Metal, metal.Renderer, Text } {
         let t = Type { clips: clips.to_vec(), original: clips.len() }
         for i in icons { t.symbol(ctx, i, bytes) }
         for r in runs { t.letters(ctx, r, bytes) }

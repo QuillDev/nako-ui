@@ -12,6 +12,8 @@ Package {
         // Windows also links the kit’s live resize callback, even for a headless scene.
         Dep { name: "host", allow_ffi: true }
         Dep { name: "desktop", allow_ffi: true }
+        Dep { name: "metal", allow_ffi: true }
+        Dep { name: "vulkan", allow_ffi: true }
         Dep { name: "input" }
         Dep { name: "paint" }
         Dep { name: "image", source: .Blood }

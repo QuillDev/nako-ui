@@ -15,7 +15,7 @@ linear struct Window {
 
 @export("blood_ui_open")
 pub fn open(_w: u64, _h: u64, _title: [u8], _kind: u64) -> u64 {
-    provide { std.Unsafe } { provide { Native, Text, vulkan.Driver } {
+    provide { std.Unsafe } { provide { Native, Text, vulkan.Driver, vulkan.Renderer } {
         let z = std.simd.f16x2.splat(0.0)
         let blank = gfx.GlyphInst { pos: std.simd.f32x2.splat(0.0), size: z, uv_pos: z, uv_size: z, color: std.simd.f16x4.splat(0.0), clip_ix: 0 }
         let win = Window {
@@ -33,14 +33,14 @@ pub fn open(_w: u64, _h: u64, _title: [u8], _kind: u64) -> u64 {
     } }
 }
 
-priv fn destroy(handle: u64) needs { std.Unsafe, vulkan.Driver } {
+priv fn destroy(handle: u64) needs { std.Unsafe, gfx.Driver, vulkan.Driver } {
     let Window { renderer, .. } = std.hot.box_into_inner<Window>(handle)
     android_vulkan.Renderer.close(move renderer)
 }
 
 @export("blood_ui_close")
 pub fn close(id: u64) -> u64 {
-    provide { std.Unsafe } { provide { Native, Text, vulkan.Driver } {
+    provide { std.Unsafe } { provide { Native, Text, vulkan.Driver, vulkan.Renderer } {
         let handle = handle_of(id)
         if handle != 0 { destroy(handle); release() }
         0
@@ -48,7 +48,7 @@ pub fn close(id: u64) -> u64 {
 }
 
 /// Called from poll before the old ANativeWindow is released. Keep images and fonts.
-fn detach(handle: u64, cpu: bool) needs { std.Unsafe, vulkan.Driver } {
+fn detach(handle: u64, cpu: bool) needs { std.Unsafe, gfx.Driver, vulkan.Driver } {
     let win = std.hot.box_take<Window>(handle)
     win.renderer.detach()
     win.renderer.prefer_cpu(cpu)
@@ -152,7 +152,7 @@ priv fn Window.shape(mut win: Window, t: u64, runs: [ui.engine.TextRun], text: [
 pub fn present(id: u64, quads: [ui.engine.QuadInst], tris: [ui.engine.TriInst], _icons: [ui.engine.IconRun],
     runs: [ui.engine.TextRun], text: [u8], strokes: [ui.engine.StrokeInst], images: [ui.engine.ImageInst],
     clips: [ui.engine.ClipRect], flags: u64, side: u64) -> u64 {
-    provide { std.Unsafe } { provide { Native, Text, android.Ndk, vulkan.Driver } {
+    provide { std.Unsafe } { provide { Native, Text, android.Ndk, vulkan.Driver, vulkan.Renderer } {
         let handle = handle_of(id)
         if handle == 0 || clips.len() > gfx.MOST_CLIPS || images.len() > gfx.MOST_IMAGES { return 0 }
         let .Some(s) = frame(flags) else { return 0 }
