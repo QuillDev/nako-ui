@@ -443,6 +443,8 @@ pub struct Style {
     /// Clips descendants, local group marks, canvas strokes, and attached triangles to the
     /// presented bounds inset inward by `nonneg_f32(border_w)` with concentric radii.
     clip_children: bool = false
+    /// On a `scroll`, moves its content sideways instead of up and down. A child that hugs keeps its full width.
+    scroll_x: bool = false
     overlay: bool = false
     /// On an `overlay` container, whether it acts as a hit- and focus-blocking modal backdrop.
     blocks_input: bool = true
@@ -1023,6 +1025,13 @@ fn Decl.push_style_of(d: ui.engine.Decl, i: u64, mut dst: Vec<ui.Style>) {
 @budget(max_heap_allocs: 0)
 pub fn Decl.clips_children(d: ui.engine.Decl, i: u64) -> bool {
     d.styles[d.style[i].to_u64()].clip_children
+}
+
+/// Whether `i` is a scroll that moves sideways.
+@inline(always)
+@budget(max_heap_allocs: 0)
+pub fn Decl.scrolls_x(d: ui.engine.Decl, i: u64) -> bool {
+    d.kind[i] is .Scroll && d.styles[d.style[i].to_u64()].scroll_x
 }
 
 /// Returns whether node `i` snaps its direct children (either via `Box.snap` or `Style.snap_children`).
