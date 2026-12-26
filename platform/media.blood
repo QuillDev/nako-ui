@@ -1,0 +1,49 @@
+/// One player and one independent H.264 decoder. All input is in memory.
+namespace nako.platform
+
+pub struct Picture { pub w: u32, pub h: u32, pub rgba: Vec<u8> }
+pub struct Playback {
+    /// 0 loading, 1 paused, 2 playing, 3 ended, 4 failed. Times are nanoseconds.
+    pub state: i64, pub pos: i64 = 0, pub len: i64 = -1, pub frame: Option<Picture> = .None
+}
+
+/// Opening replaces the previous player. Later controls for its old id do nothing.
+pub shareable service Media {
+    fn open(id: u64, data: [u8], video: bool) -> bool;
+    fn close(id: u64);
+    fn play(id: u64, on: bool);
+    fn seek(id: u64, at_ns: i64, exact: bool);
+    fn rate(id: u64, thousandths: i32);
+    fn volume(id: u64, thousandths: i32, muted: bool);
+    fn look(id: u64) -> Playback;
+    fn video_ready() -> bool;
+    fn video_open() -> bool;
+    fn video_close();
+    /// Submit a packet. Returns 1 for a picture, 0 for more input or -1 on failure.
+    fn video_take(packet: [u8]) -> i32;
+    fn video_picture() -> Option<Picture>;
+}
+
+pub layer Media.Live: Media needs { MediaApi } {
+    let player: std.sync.Mutex<Player> = std.sync.Mutex.new(Player {})
+    let decoder: std.sync.Mutex<Decoder> = std.sync.Mutex.new(Decoder {})
+    defer close_media(player, decoder)
+
+    fn open(id: u64, data: [u8], video: bool) -> bool { player.with { mut p => p.open(id, data, video) } }
+    fn close(id: u64) { player.with { mut p => if p.matches(id) { p.close() } } }
+    fn play(id: u64, on: bool) { player.with { mut p => if p.matches(id) { p.play(on) } } }
+    fn seek(id: u64, at_ns: i64, exact: bool) { player.with { mut p => if p.matches(id) { p.seek(at_ns, exact) } } }
+    fn rate(id: u64, thousandths: i32) { player.with { mut p => if p.matches(id) { p.speed(thousandths) } } }
+    fn volume(id: u64, thousandths: i32, muted: bool) { player.with { mut p => if p.matches(id) { p.volume(thousandths, muted) } } }
+    fn look(id: u64) -> Playback { player.with { mut p => p.look(id) } }
+    fn video_ready() -> bool { decoder.with { mut d => d.ready() } }
+    fn video_open() -> bool { decoder.with { mut d => d.open() } }
+    fn video_close() { decoder.with { mut d => d.close() } }
+    fn video_take(packet: [u8]) -> i32 { decoder.with { mut d => d.take(packet) } }
+    fn video_picture() -> Option<Picture> { decoder.with { mut d => d.picture() } }
+}
+
+priv fn close_media(player: std.sync.Mutex<Player>, decoder: std.sync.Mutex<Decoder>) needs { MediaApi } {
+    player.with { mut p => p.close() }
+    decoder.with { mut d => d.close() }
+}

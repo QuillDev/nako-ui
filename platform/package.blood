@@ -5,6 +5,7 @@ Package {
     ffi: Ffi {
         symbols: [
             "dlopen", "dlsym", "dlclose", "@indirect", "strnlen"
+            "clock_gettime", "strcmp", "strncmp", "sched_yield", "platform_media_*"
             "calloc", "free", "memcpy", "CloseHandle", "GetLastError", "GetModuleFileNameW"
             "FindResourceW", "SizeofResource", "LoadResource", "LockResource", "SetFileAttributesW", "MoveFileExW"
             "CopyFileW", "DeleteFileW", "CreateProcessW", "__acrt_iob_func", "_wfreopen", "setvbuf"
