@@ -1,0 +1,25 @@
+namespace nako.desktop
+
+fn wide(text: str) -> Vec<u16> {
+    let units = std.utf16.utf8_to_utf16(text)
+    units.push(0)
+    units
+}
+
+fn valid(text: str) -> bool { text.len() > 0 && text.len() <= 32000 && !text.contains("\0") }
+
+pub fn alert(title: str, text: str) needs { Dialogs } {
+    if std.os.target() is .Windows && valid(title) && valid(text) {
+        let bytes = std.bytes.of_str("$text\n")
+        let _ = Dialogs.log(bytes, 1, bytes.len(), Dialogs.stream(2))
+        let _ = Dialogs.message(0, wide(text), wide(title), 0x10010)
+    }
+}
+
+pub fn light() -> bool needs { Dialogs } {
+    if !(std.os.target() is .Windows) { return false }
+    let value: [u32; 1] = [1]
+    let size: [u32; 1] = [4]
+    let path = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")
+    Dialogs.setting(0xffffffff80000001, path, wide("AppsUseLightTheme"), 16, 0, mut value, mut size) != 0 || value[0] != 0
+}

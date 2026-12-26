@@ -1,0 +1,37 @@
+/// Win64 ABI. Handles and addresses are pointer-sized, not DWORDs.
+namespace nako.desktop
+
+pub shareable extern service Dialogs {
+    @target(os: "windows") fn alloc(n: u64, size: u64) -> u64 = "calloc";
+    @target(os: "windows") fn free(p: u64) = "free";
+    @target(os: "windows") fn copy_out(@ptr mut dst: [u8], src: u64, size: u64) -> u64 = "memcpy";
+    @target(os: "windows") fn copy_wide(dst: u64, @ptr src: [u16], size: u64) -> u64 = "memcpy";
+    @target(os: "windows") fn setting(key: u64, @ptr path: [u16], @ptr name: [u16], flags: u32, kind: u64, @ptr mut value: [u32], @ptr mut size: [u32]) -> i32 = "RegGetValueW";
+
+    @target(os: "windows") fn stream(index: u32) -> u64 = "__acrt_iob_func";
+    @target(os: "windows") fn log(@ptr data: [u8], size: u64, n: u64, stream: u64) -> u64 = "fwrite";
+    @target(os: "windows") fn message(w: u64, @ptr text: [u16], @ptr title: [u16], flags: u32) -> i32 = "MessageBoxW";
+    @target(os: "windows") fn com(reserved: u64, how: u32) -> i32 = "CoInitializeEx";
+    @target(os: "windows") fn done() = "CoUninitialize";
+    @target(os: "windows") fn read_wide(@ptr mut dst: [u16], src: u64, size: u64) -> u64 = "memcpy";
+
+    @target(os: "windows") fn foreground() -> u64 = "GetForegroundWindow";
+    @target(os: "windows") fn window_process(window: u64, @ptr mut process: [u32]) -> u32 = "GetWindowThreadProcessId";
+    @target(os: "windows") fn process_id() -> u32 = "GetCurrentProcessId";
+    @target(os: "windows") fn pick(mut dialog: FileDialog) -> i32 = "GetOpenFileNameW";
+    @target(os: "windows") fn dialog_error() -> u32 = "CommDlgExtendedError";
+    @target(os: "windows") fn open_clipboard(window: u64) -> i32 = "OpenClipboard";
+    @target(os: "windows") fn close_clipboard() -> i32 = "CloseClipboard";
+    @target(os: "windows") fn sleep(ms: u32) = "Sleep";
+    @target(os: "windows") fn format(@ptr name: [u16]) -> u32 = "RegisterClipboardFormatW";
+    @target(os: "windows") fn clipboard(kind: u32) -> u64 = "GetClipboardData";
+    @target(os: "windows") fn global_size(h: u64) -> u64 = "GlobalSize";
+    @target(os: "windows") fn global_lock(h: u64) -> u64 = "GlobalLock";
+    @target(os: "windows") fn global_unlock(h: u64) -> i32 = "GlobalUnlock";
+    @target(os: "windows") fn count(h: u64, index: u32, path: u64, n: u32) -> u32 = "DragQueryFileW";
+    @target(os: "windows") fn dropped(h: u64, index: u32, @ptr mut path: [u16], n: u32) -> u32 = "DragQueryFileW";
+    @target(os: "windows") fn bitmap(h: u64, n: i32, mut info: Bitmap) -> i32 = "GetObjectW";
+    @target(os: "windows") fn dc(window: u64) -> u64 = "GetDC";
+    @target(os: "windows") fn release_dc(window: u64, dc: u64) -> i32 = "ReleaseDC";
+    @target(os: "windows") fn pixels(dc: u64, h: u64, start: u32, lines: u32, @ptr mut rgba: [u8], @ptr mut info: [i32], mode: u32) -> i32 = "GetDIBits";
+}
