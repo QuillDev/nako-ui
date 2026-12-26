@@ -1,6 +1,6 @@
 # Changes to Blood's UI kit
 
-The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0.19 (MIT, see `LICENSE`). Built with 0.0.23. The kit provides the Linux shell and shares its text engine with Android. Native apps link `nako-renderer` through the platform packages in the parent workspace.
+The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0.19 (MIT, see `LICENSE`). Built with 0.0.23. The kit provides the Linux shell and shares its text engine with Android. Native apps link `nako-renderer` through the hosts in `nako-native`.
 
 - `ui/text/sizes.blood` is new: text sizes and line breaks from a table of character widths that the host measures.
 - `web/surface.blood` lays text out with those sizes.

@@ -1,9 +1,5 @@
-/// The components, and the copy of Blood's UI kit they draw with.
+/// Shared components, the UI kit and browser apps.
 Workspace {
-    members: ["ui", "web", "desktop", "platform", "native", "gallery", "gallery-desktop", "gallery-web", "gallery-native", "linux-host", "android-host", "mac-host", "example", "kit/*",
-        "renderer/host", "renderer/android", "renderer/android_vulkan", "renderer/desktop", "renderer/gfx", "renderer/input", "renderer/paint", "renderer/presenter", "renderer/recovery",
-        "renderer/vulkan", "renderer/win32", "renderer/win32_vulkan", "renderer/x11", "renderer/x11_input",
-        "renderer/x11_text", "renderer/x11_vulkan", "renderer/appkit", "renderer/metal", "renderer/metal_frame"
-    ]
+    members: ["ui", "web", "gallery", "gallery-web", "example", "kit/*"]
     toolchain: "0.0.23"
 }

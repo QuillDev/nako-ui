@@ -4,7 +4,7 @@ Wayland (xdg-shell), X11 (XCB) or headless. `ui.linux` handles input, sizing and
 
 ## Check
 
-From the workspace root, build `blood build gallery.desktop.main -o /tmp/gallery` and run `/tmp/gallery --headless-render /tmp/gallery.png --frames 16`. Exercise a visible window under X11 and Wayland when available. Check `shell_linux.c` (includes the Wayland and X11 backends), `native_linux.c`, `text_linux.c`, `protocols_linux.c` and `a11y_linux.c` with clang `-std=c23 -Wall -Wextra -Wshadow -Werror` and the package include paths. `smoke_linux.c` is from the upstream wgpu host, not a standalone check of this renderer.
+From the `nako-native` workspace root, build `blood build gallery.desktop.main -o /tmp/gallery` and run `/tmp/gallery --headless-render /tmp/gallery.png --frames 16`. Exercise a visible window under X11 and Wayland when available. Check `shell_linux.c` (includes the Wayland and X11 backends), `native_linux.c`, `text_linux.c`, `protocols_linux.c` and `a11y_linux.c` with clang `-std=c23 -Wall -Wextra -Wshadow -Werror` and the package include paths. `smoke_linux.c` is from the upstream wgpu host, not a standalone check of this renderer.
 
 ## Traps
 
