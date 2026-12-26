@@ -1,19 +1,20 @@
 /// Short status labels and dismissible notices. Colors can be theme roles or RGB values.
 namespace nako.ui
 
-pub struct Badge { pub label: str, pub color: u32 = GREY, pub ink: u32 = INK }
+/// `ON_ACCENT` picks black or white against the badge's own solid fill.
+pub struct Badge { pub label: str, pub color: u32 = GREY, pub ink: u32 = ON_ACCENT }
 
-/// A tinted label with a dot. Returns how much of the row it used.
+/// Returns how much of the row the badge used.
 pub fn Paper.badge<Msg>(mut p: Paper<Msg>, at: Spot, own: Badge) -> f32 {
-    let look = Type { size: 12.0, face: MEDIUM, ink: own.ink }
-    let w = std.f32.min(at.w, p.width(own.label, look) + 32.0)
-    if w < 32.0 { return 0.0 }
-    let pill = spot(at.x, at.y + (at.h - 26.0) / 2.0, w, 26.0)
+    let ink = if own.ink == ON_ACCENT { p.theme.with_accent(p.theme.rgb(own.color)).on_accent } else { own.ink }
+    let look = Type { size: 12.0, face: SEMIBOLD, ink, align: .Center }
+    let w = std.f32.min(at.w, p.width(own.label, look) + 20.0)
+    if w < 20.0 { return 0.0 }
+    let pill = spot(at.x, at.y + (at.h - 24.0) / 2.0, w, 24.0)
     if p.is_loading { p.bar(pill); return w }
-    let radius = if p.skin is .Some(skin) { skin.radius } else { 13.0f32 }
-    p.shade_round(pill, own.color, if p.theme.is_dark { 0.21 } else { 0.11 }, radius)
-    p.block(spot(pill.x + 10.0, pill.y + 10.0, 6.0, 6.0), own.color, 3.0)
-    p.write(spot(pill.x + 22.0, pill.y, w - 32.0, pill.h), p.short(own.label, look.size, look.face, w - 32.0), look)
+    let radius = if p.skin is .Some(skin) { skin.radius } else { 12.0f32 }
+    p.block(pill, own.color, radius)
+    p.write(pill, p.short(own.label, look.size, look.face, w - 20.0), look)
     w
 }
 
