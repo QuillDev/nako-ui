@@ -1,7 +1,7 @@
 /// Every component in its main states. All names and figures are made up.
 namespace gallery
 
-pub enum Msg { Level(f32), Typed { key: str, text: str }, Press { what: str }, Pick { index: u64 }, Sort { column: u64 } }
+pub enum Msg { Accent(u64), Level(f32), Typed { key: str, text: str }, Press { what: str }, Pick { index: u64 }, Sort { column: u64 } }
 
 pub struct Gallery {
     pub paper: nako.ui.Paper<Msg> = nako.ui.Paper<Msg> {}
@@ -13,6 +13,10 @@ pub struct Gallery {
     pub selection: Option<nako.ui.Selection> = .None
     pub pointer_x: f32 = -1.0
     pub pointer_y: f32 = -1.0
+    pub in_forms: bool = false
+    pub zoom: nako.ui.PanZoom = nako.ui.PanZoom {}
+    options: MapOptions = MapOptions {}
+    notice: str = ""
     level: f32 = 0.5
     controls: nako.ui.Spot = nako.ui.Spot {}
     pub is_yes: bool = true
@@ -50,17 +54,19 @@ pub const ROWS: [(str, f64); 6] = [("Apples", 120.0), ("Bananas", 80.0), ("Cherr
 
 pub const SECTIONS: [str; 4] = ["Buttons and picks", "Fields", "Grid and chart", "Detail card"]
 
-pub const ACCENTS: [(str, u32); 5] = [("Black and white", 0u32), ("Blue", 0x2563ebu32), ("Green", 0x16a34au32), ("Orange", 0xf97316u32), ("Pink", 0xec4899u32)]
+pub const ACCENTS: [(str, u32); 5] = [("Black and white", nako.ui.INK), ("Blue", 0x2563ebu32), ("Green", 0x16a34au32), ("Orange", 0xf97316u32), ("Pink", 0xec4899u32)]
 
 pub fn Gallery.theme(g: Gallery) -> nako.ui.Theme {
     let own = if g.is_dark { nako.ui.Theme.dark() } else { nako.ui.Theme.light() }
     if g.accent == 0 { own } else { own.with_accent(ACCENTS[g.accent].1) }
 }
 
-priv fn press(what: str) -> Msg { Msg.Press { what: what.clone() } }
+fn pick_accent(i: u64) -> Msg { Msg.Accent(i) }
+fn press(what: str) -> Msg { Msg.Press { what: what.clone() } }
 
 pub fn Gallery.on(mut g: Gallery, msg: Msg) {
     match msg {
+        Msg.Accent(index) => { g.accent = index }
         Msg.Level(value) => { g.level = value; g.over = "" }
         Msg.Typed { key, text } => { if key == "search" { g.search = text.clone(); g.list.active = 0 } else { let label = if g.typed is .Some(own) { own.label.clone() } else { "" }; g.typed = .Some(nako.ui.Draft { key: key.clone(), label, text: text.clone(), was: "", problem: g.problem(key, text) }) } }
         Msg.Pick { index } => { g.picked = index; g.over = "" }
@@ -73,11 +79,14 @@ pub fn Gallery.on(mut g: Gallery, msg: Msg) {
             "close" => { g.over = "" }
             "light" => { g.is_dark = false }
             "dark" => { g.is_dark = true }
-            "accent 0" => { g.accent = 0 }
-            "accent 1" => { g.accent = 1 }
-            "accent 2" => { g.accent = 2 }
-            "accent 3" => { g.accent = 3 }
-            "accent 4" => { g.accent = 4 }
+            "forms" | "gallery" => { g.in_forms = what == "forms"; g.selection = .None; g.notice = "" }
+            "modal" | "reset" => { g.over = what.clone() }
+            "labels" => { g.options.labels = !g.options.labels }
+            "grid" => { g.options.grid = !g.options.grid }
+            "restore" => { g.over = ""; g.options = MapOptions {}; g.accent = 0; g.zoom.fit(); g.notice = "View reset" }
+            "toast" => { g.notice = "Map is up to date" }
+            "dismiss" => { g.notice = "" }
+            "-" | "+" | "0" => { let _ = g.zoom.key(what) }
             "side" => g.side.toggle()
             "section 0" => g.jump(0)
             "section 1" => g.jump(1)
@@ -115,32 +124,28 @@ priv fn Gallery.apply(mut g: Gallery) {
 
 priv fn Gallery.jump(mut g: Gallery, i: u64) { if i < g.tops.len() { g.scroll.set("page", nako.ui.Offset { x: 0.0, y: g.tops[i] }) } }
 
-priv fn Gallery.head(mut g: Gallery, c: nako.ui.Spot, text: str) { g.paper.write(c, text, nako.ui.Type { size: 16.0, face: nako.ui.SEMIBOLD }) }
+fn Gallery.head(mut g: Gallery, c: nako.ui.Spot, text: str) { g.paper.write(c, text, nako.ui.Type { size: 16.0, face: nako.ui.SEMIBOLD }) }
 
 pub fn Gallery.compose(mut g: Gallery) {
     let full = g.window
-    g.paper = nako.ui.Paper<Msg> { text: g.text.clone(), theme: g.theme(), pointer_x: g.pointer_x, pointer_y: g.pointer_y, has_host_marks: g.has_host_marks, draft: g.typed.clone(), is_still: g.over.len() > 0 }
+    g.paper = nako.ui.Paper<Msg> { text: g.text.clone(), theme: g.theme(), pointer_x: g.pointer_x, pointer_y: g.pointer_y, has_host_marks: g.has_host_marks, draft: g.typed.clone(), is_still: g.over.len() > 0 && !g.in_forms && g.over != "dialog" }
     g.scroll.areas = []
     g.paper.open(full)
     g.paper.block(full, nako.ui.PAPER, 0.0)
+    if g.in_forms { g.forms(); return }
     let side_w = g.side.width(full.w)
     let room = nako.ui.spot(side_w, 0.0, full.w - side_w, full.h)
     let moved = g.scroll.area("page", room, 0.0, g.page_h)
     let page = nako.ui.Column { at: nako.ui.spot(room.x + 24.0, 16.0 - moved.y, room.w - 48.0, full.h), gap: 16.0 }
     g.tops = []
     let bar = nako.ui.Row { at: page.next(36.0) }
-    if bar.at.w >= 440.0 { g.paper.write(bar.next(268.0), "Nako UI gallery, made-up data", nako.ui.Type { size: 16.0, face: nako.ui.SEMIBOLD }) }
+    if bar.at.w >= 960.0 { g.paper.write(bar.next(268.0), "Nako UI gallery, made-up data", nako.ui.Type { size: 16.0, face: nako.ui.SEMIBOLD }) }
+    g.paper.button(bar.next(136.0), nako.ui.Button { label: "Forms & zoom" }, press("forms"))
     g.paper.button(bar.next(84.0), nako.ui.Button { label: "Skin", is_on: g.is_skinned }, press("skin"))
     g.paper.button(bar.next(120.0), nako.ui.Button { label: if g.is_loading { "Show data" } else { "Show loading" } }, press("loading"))
     let themes: [Msg; 2] = [press("light"), press("dark")]
     g.paper.segments(bar.next(140.0), nako.ui.Segments { label: "Theme", words: ["Light", "Dark"], picked: if g.is_dark { 1 } else { 0 } }, themes)
-    for i in 0..ACCENTS.len() {
-        let at = bar.next(28.0).middle(28.0, 28.0)
-        let own = at.middle(20.0, 20.0)
-        if i == g.accent { g.paper.frame(at, nako.ui.PAPER, nako.ui.INK, 14.0) }
-        g.paper.block(own, if i == 0 { nako.ui.INK } else { ACCENTS[i].1 }, 10.0)
-        g.paper.press(at, "Accent: ${ACCENTS[i].0}", 14.0, i == g.accent, .None, press("accent ${i}"))
-    }
+    g.paper.swatches(bar.next(180.0), "Accent", ACCENTS, g.accent, pick_accent)
     if g.is_skinned { g.paper.skin = .Some(nako.ui.ControlSkin {}) }
     g.paper.is_loading = g.is_loading
 
@@ -218,7 +223,6 @@ pub fn Gallery.compose(mut g: Gallery) {
     g.paper.sidebar_fade(full, g.side)
     g.paper.is_still = false
     if g.over == "list" { g.open_list(from) }
-    if g.over == "dialog" { g.open_dialog() }
     if g.over == "drawer" { g.open_drawer() }
     if g.over.len() == 0 {
         g.paper.problem_tip(full)
@@ -228,6 +232,7 @@ pub fn Gallery.compose(mut g: Gallery) {
     }
     g.paper.scroll_bars(full, g.scroll)
     if g.selection is .Some(own) { if g.grid is .Some(grid) { g.paper.status(full, grid.totals(own.block())) } }
+    if g.over == "dialog" { g.open_dialog() }
 }
 
 /// The chart's points, with the ones being dragged where the pointer has put them.
@@ -276,15 +281,8 @@ priv fn Gallery.open_list(mut g: Gallery, from: nako.ui.Spot) {
 }
 
 priv fn Gallery.open_dialog(mut g: Gallery) {
-    let at = nako.ui.dialog_spot(g.window, 400.0, 150.0)
     g.scroll.areas = []
-    g.paper.cover(g.window, 0.5, press("close"))
-    g.paper.raised(g.window, at, 30.0)
-    g.paper.open(at)
-    g.paper.write(nako.ui.spot(at.x + 24.0, at.y + 20.0, 350.0, 24.0), "Throw the figs away?", nako.ui.Type { size: 16.0, face: nako.ui.SEMIBOLD })
-    let _ = g.paper.paragraph(at.x + 24.0, at.y + 52.0, 350.0, "They are past their best.", nako.ui.Type { size: 14.0 }, 20.0)
-    let all: Vec<(nako.ui.Button, Msg)> = [(nako.ui.Button { label: "Cancel" }, press("close")), (nako.ui.Button { label: "Throw away", kind: .Main }, press("close"))]
-    g.paper.answers(at.x + at.w - 12.0, at.y + 102.0, 36.0, all)
+    g.paper.confirm(g.window, nako.ui.Confirmation { title: "Throw the figs away?", message: "They are past their best.", accept: "Throw away" }, press("close"), press("close"))
 }
 
 priv fn Gallery.open_drawer(mut g: Gallery) {
@@ -296,9 +294,18 @@ priv fn Gallery.open_drawer(mut g: Gallery) {
     for i in 0..ROWS.len() { g.paper.nav_item(nako.ui.spot(12.0, 60.0 + i.to_f32() * 40.0, 256.0, 36.0), nako.ui.NavItem { label: ROWS[i].0.clone(), is_on: i == g.picked }, Msg.Pick { index: i }) }
 }
 
+pub fn Gallery.wheel(mut g: Gallery, x: f32, y: f32, dx: f32, dy: f32) -> bool {
+    if g.in_forms {
+        if !g.over.is_empty() { return false }
+        if !g.is_loading && g.zoom.wheel(x, y, dy) { return true }
+    }
+    g.scroll.wheel(x, y, dx, dy)
+}
+
 /// Presses on a cell select it, and dragging goes on from there. Buttons and fields take their own.
 pub fn Gallery.down(mut g: Gallery, x: f32, y: f32, extends: bool, is_finger: bool) -> bool {
     if g.over.len() > 0 { return false }
+    if g.in_forms { return !g.is_loading && g.zoom.down(x, y) }
     if !is_finger && g.side.down(x, g.window.w) { return true }
     if !is_finger && !g.is_loading && g.chart.at.has(x, y) { g.drag = g.chart.grab(x, y); return true }
     for one in g.paper.buttons { if one.has(x, y) { return false } }
@@ -316,6 +323,7 @@ pub fn Gallery.down(mut g: Gallery, x: f32, y: f32, extends: bool, is_finger: bo
 pub fn Gallery.move_to(mut g: Gallery, x: f32, y: f32) {
     g.pointer_x = x
     g.pointer_y = y
+    if g.in_forms { if x >= 0.0 && y >= 0.0 { let _ = g.zoom.move_to(x, y) }; return }
     g.list.has_moved = true
     if g.drag is .Some(own) { let next = own.clone(); next.move_to(x, y); g.drag = .Some(move next); return }
     let is_held = g.side.grab is .Some(_)
@@ -329,6 +337,7 @@ pub fn Gallery.move_to(mut g: Gallery, x: f32, y: f32) {
 
 /// Ends a drag.
 pub fn Gallery.up(mut g: Gallery) {
+    g.zoom.up()
     g.is_dragging = false
     g.values = g.points()
     g.drag = .None
@@ -355,8 +364,10 @@ pub fn Gallery.key(mut g: Gallery, key: str, is_shift: bool, is_typing: bool, is
         }
         return true
     }
+    if g.over == "modal" || g.over == "reset" || g.over == "dialog" { return false }
     if key == "Escape" && (g.over.len() > 0 || g.selection is .Some(_)) { g.over = ""; g.selection = .None; return true }
     if is_typing || g.over.len() > 0 { return false }
+    if g.in_forms && !g.is_loading && g.zoom.key(key) { return true }
     g.scroll.key(g.pointer_x, g.pointer_y, key, is_shift)
 }
 

@@ -1,0 +1,56 @@
+/// Labels and controls for a form. Each takes one row, in window coordinates.
+namespace nako.ui
+
+pub struct FormRow { pub label: str, pub label_w: f32 = 132.0, pub look: Type = Type { size: 14.0, face: MEDIUM } }
+
+/// Keep a column of labels aligned, but leave at least half of a narrow row for the control.
+pub fn Paper.form_row<Msg>(mut p: Paper<Msg>, at: Spot, own: FormRow) -> Spot {
+    let row = Row { at, gap: 12.0 }
+    let label = row.next(std.f32.max(0.0, std.f32.min(own.label_w, at.w / 2.0 - row.gap)))
+    let text = p.short(own.label, own.look.size, own.look.face, label.w)
+    p.write(label, text, own.look)
+    if text != own.label { p.explain(label, own.label) }
+    row.rest()
+}
+
+pub struct Switch { pub label: str, pub is_on: bool, pub is_off: bool = false, pub active: u32 = ACCENT, pub track: u32 = PALE }
+
+/// The whole spot toggles the switch, including the space around the track.
+pub fn Paper.toggle<Msg>(mut p: Paper<Msg>, at: Spot, own: Switch, move msg: Msg) {
+    let h = std.f32.min(24.0, std.f32.min(at.h, at.w * 0.6))
+    if h <= 6.0 { return }
+    let track = at.middle(h * 5.0 / 3.0, h)
+    if p.is_loading { p.bar(track); return }
+    let radius = if p.skin is .Some(skin) { skin.radius } else { h / 2.0 }
+    let fill = if own.is_on { own.active } else { own.track }
+    let thumb = if brightness(p.theme.rgb(fill)) > 0.55 { 0x141414u32 } else { 0xffffffu32 }
+    let d = h - 6.0
+    let x = if own.is_on { track.x + track.w - h } else { track.x }
+    p.block(track, if own.is_off { faded(fill) } else { fill }, radius)
+    p.block(spot(x + 3.0, track.y + 3.0, d, d), if own.is_off { faded(thumb) } else { thumb }, std.f32.max(0.0, radius - 3.0))
+    if own.is_off || p.is_still || !p.holds(at) { return }
+    p.add_press(Press { at, label: own.label.clone(), radius, is_on: own.is_on, over: .Some(INK), msg: move msg, is_switch: true })
+}
+
+/// Named colors can be RGB values or theme roles. The ring marks the selection even on pale colors.
+pub fn Paper.swatches<Msg>(mut p: Paper<Msg>, at: Spot, label: str, colors: [(str, u32)], picked: u64, pick: (u64) -> Msg) {
+    if colors.is_empty() { return }
+    let step = at.w / colors.len().to_f32()
+    let edge = std.f32.min(at.h, step) - 4.0
+    if edge <= 8.0 { return }
+    let radius = if p.skin is .Some(skin) { skin.radius } else { edge / 2.0 }
+    for i in 0..colors.len() {
+        let hit = spot(at.x + step * i.to_f32(), at.y, step, at.h)
+        let ring = hit.middle(edge, edge)
+        let dot = hit.middle(edge - 8.0, edge - 8.0)
+        if p.is_loading { p.bar(dot); continue }
+        if picked == i {
+            p.block(ring, INK, radius)
+            p.block(ring.middle(edge - 4.0, edge - 4.0), PAPER, std.f32.max(0.0, radius - 2.0))
+        }
+        if std.f32.abs(brightness(p.theme.rgb(colors[i].1)) - brightness(p.theme.paper)) < 0.06 {
+            p.frame(dot, colors[i].1, PALE, std.f32.max(0.0, radius - 4.0))
+        } else { p.block(dot, colors[i].1, std.f32.max(0.0, radius - 4.0)) }
+        if p.holds(hit) { p.press(hit, "${label}: ${colors[i].0}", radius, picked == i, .Some(INK), pick(i)) }
+    }
+}

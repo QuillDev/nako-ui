@@ -1,0 +1,38 @@
+/// Short status labels and dismissible notices. Colors can be theme roles or RGB values.
+namespace nako.ui
+
+pub struct Badge { pub label: str, pub color: u32 = GREY, pub ink: u32 = INK }
+
+/// A tinted label with a dot. Returns how much of the row it used.
+pub fn Paper.badge<Msg>(mut p: Paper<Msg>, at: Spot, own: Badge) -> f32 {
+    let look = Type { size: 12.0, face: MEDIUM, ink: own.ink }
+    let w = std.f32.min(at.w, p.width(own.label, look) + 32.0)
+    if w < 32.0 { return 0.0 }
+    let pill = spot(at.x, at.y + (at.h - 26.0) / 2.0, w, 26.0)
+    if p.is_loading { p.bar(pill); return w }
+    let radius = if p.skin is .Some(skin) { skin.radius } else { 13.0f32 }
+    p.shade_round(pill, own.color, if p.theme.is_dark { 0.21 } else { 0.11 }, radius)
+    p.block(spot(pill.x + 10.0, pill.y + 10.0, 6.0, 6.0), own.color, 3.0)
+    p.write(spot(pill.x + 22.0, pill.y, w - 32.0, pill.h), p.short(own.label, look.size, look.face, w - 32.0), look)
+    w
+}
+
+pub struct Toast { pub message: str, pub icon: str = "", pub color: u32 = ACCENT, pub dismiss: str = "Dismiss" }
+
+/// Draw a notice against the bottom of the supplied area. Returns its bounds for stacking.
+/// Like a modal, it opens a new region. Open the page again to draw outside it.
+pub fn Paper.toast<Msg>(mut p: Paper<Msg>, window: Spot, area: Spot, own: Toast, move dismiss: Msg) -> Spot {
+    let look = Type { size: 14.0, face: MEDIUM }
+    let inset = if own.icon.is_empty() { 16.0f32 } else { 46.0f32 }
+    let w = std.f32.max(1.0, area.w - inset - 52.0)
+    let text_h = p.text.lines(own.message, look.face, look.size, w).len().to_f32() * 20.0
+    let h = std.f32.max(52.0, text_h + 24.0)
+    let at = spot(area.x, area.y + area.h - h, area.w, h)
+    p.open(window)
+    if p.is_loading { p.bar(at); return at }
+    p.floating_panel(at, 14.0)
+    if !own.icon.is_empty() { p.icon(spot(at.x + 16.0, at.y + 16.0, 20.0, 20.0), own.icon, own.color) }
+    let _ = p.paragraph(at.x + inset, at.y + (h - text_h) / 2.0, w, own.message, look, 20.0)
+    p.icon_button(spot(at.x + at.w - 44.0, at.y + 8.0, 36.0, 36.0), IconButton { label: "${own.dismiss}: ${own.message}", icon: "M6 6l12 12M18 6 6 18" }, move dismiss)
+    at
+}

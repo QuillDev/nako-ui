@@ -5,7 +5,7 @@ pub fn Gallery.draw(g: Gallery, mut v: ui.View<Msg>) {
     v.stack("gallery", ui.Box { h: .Fill }) { mut v =>
         g.paper.show(mut v, { (key: str, text: str) -> Msg => Msg.Typed { key: key.clone(), text: text.clone() } })
         let at = g.controls
-        if g.is_loading || g.over.len() > 0 && g.over != "levels" || at.y < 0.0 || at.y + at.h > g.window.h { return }
+        if g.in_forms || g.is_loading || g.over.len() > 0 && g.over != "levels" || at.y < 0.0 || at.y + at.h > g.window.h { return }
         let t = g.theme()
         let ink = ui.Color.from_rgb(t.rgb(nako.ui.INK), 1.0)
         let hover = ui.Color.from_rgb(t.rgb(nako.ui.HOVER), 1.0)

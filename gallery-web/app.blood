@@ -23,9 +23,11 @@ priv fn App.remember(mut s: App) {
     s.asks.push(nako.web.Ask { kind: "remember", body: now })
 }
 
-/// Shows that the sidebar's edge can be dragged.
+/// Draggable regions have their own cursors.
 priv fn App.point(mut s: App) {
-    let own = if s.g.side.grab is .Some(_) || s.g.side.is_near { "col-resize" } else { "" }
+    let own = if s.g.in_forms {
+        if !s.g.over.is_empty() || s.g.is_loading { "" } else if s.g.zoom.grab is .Some(_) { "grabbing" } else if s.g.zoom.view.has(s.g.pointer_x, s.g.pointer_y) { "grab" } else { "" }
+    } else if s.g.side.grab is .Some(_) || s.g.side.is_near { "col-resize" } else { "" }
     if own == s.cursor { return }
     s.cursor = own.clone()
     s.asks.push(nako.web.Ask { kind: "cursor", at: own })
@@ -45,16 +47,19 @@ pub fn App.event(mut s: App, kind: u32, mods: u32, a: f32, b: f32, c: f32, d: f3
     let used = match kind {
         nako.web.SIZE => { s.g.window = nako.ui.spot(0.0, 0.0, a, b); true }
         nako.web.THEME => { s.g.is_dark = a > 0.0; true }
-        nako.web.WHEEL => s.g.scroll.wheel(a, b, c, d)
+        nako.web.WHEEL => s.g.wheel(a, b, c, d)
         nako.web.DOWN => s.g.down(a, b, (mods & 2u32) != 0u32, d > 0.0)
         nako.web.MOVE => { s.g.move_to(a, b); true }
         nako.web.UP => { s.g.up(); s.remember(); true }
         nako.web.LEAVE => { s.g.move_to(-1.0, -1.0); true }
-        nako.web.KEY => { let cut = text.find("\n") ?? text.len(); s.g.key(text[0..cut].clone(), (mods & 2u32) != 0u32, a > 0.0, b > 0.0) }
+        nako.web.KEY => { if s.g.in_forms && (mods & 1u32) != 0u32 { return 0u32 }; let cut = text.find("\n") ?? text.len(); s.g.key(text[0..cut].clone(), (mods & 2u32) != 0u32, a > 0.0, b > 0.0) }
         nako.web.COPY => { let own = s.g.copied(); if own.len() > 0 { s.asks.push(nako.web.Ask { kind: "copy", body: own }); true } else { false } }
         nako.web.REMEMBERED => { s.g.side.restore(text); s.side = s.g.side.saved(); true }
         _ => false
     }
     s.point()
-    if used { s.is_dirty = true; 1u32 } else { 0u32 }
+    if !used { return 0u32 }
+    s.is_dirty = true
+    // A drag on the map owns the finger instead of scrolling the page.
+    if kind == nako.web.DOWN && s.g.zoom.grab is .Some(_) { 2u32 } else { 1u32 }
 }

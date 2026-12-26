@@ -1,0 +1,112 @@
+/// A small route map gives the switches and the viewport something to change.
+namespace gallery
+
+@derive(Copy)
+struct MapOptions { labels: bool = true, grid: bool = false }
+
+fn Gallery.forms(mut g: Gallery) {
+    let full = g.window
+    let w = std.f32.min(full.w - 40.0, 992.0)
+    let wide = w >= 850.0
+    let left_w = if wide { 352.0f32 } else { std.f32.min(w, 420.0) }
+    let notice_h = if g.notice.is_empty() { 0.0f32 } else { 64.0f32 }
+    let height = if wide { 468.0f32 } else { 758.0 + notice_h }
+    let dy = g.scroll.area("forms", full, 0.0, height).y
+    let page = nako.ui.Column { at: nako.ui.spot((full.w - w) / 2.0, 20.0 - dy, w, height) }
+    let top = nako.ui.Row { at: page.next(36.0) }
+    g.paper.button(top.next(96.0), nako.ui.Button { label: "Gallery", kind: .Plain, icon: "M15 18l-6-6 6-6" }, press("gallery"))
+    g.paper.segments(top.last(140.0), nako.ui.Segments { label: "Theme", words: ["Light", "Dark"], picked: if g.is_dark { 1 } else { 0 } }, [press("light"), press("dark")])
+    if top.rest().w >= 210.0 {
+        g.paper.button(top.last(120.0), nako.ui.Button { label: if g.is_loading { "Show data" } else { "Show loading" } }, press("loading"))
+        g.paper.button(top.last(76.0), nako.ui.Button { label: "Skin", is_on: g.is_skinned }, press("skin"))
+    } else if g.is_loading { g.paper.button(page.next(36.0), nako.ui.Button { label: "Show data" }, press("loading")) }
+    if g.is_skinned { g.paper.skin = .Some(nako.ui.ControlSkin {}) }
+    g.paper.is_loading = g.is_loading
+    page.skip(12.0)
+    g.paper.block(page.next(1.0), nako.ui.LINE, 0.0)
+    page.skip(16.0)
+    let left = nako.ui.Column { at: nako.ui.spot(page.at.x, page.y(), left_w, 320.0), gap: 10.0 }
+    g.head(left.next(36.0), "Form controls")
+    let accent = g.paper.form_row(left.next(38.0), nako.ui.FormRow { label: "Accent", label_w: 92.0 })
+    g.paper.swatches(accent, "Accent", ACCENTS, g.accent, pick_accent)
+    g.map_options(left.next(86.0))
+    let status = g.paper.form_row(left.next(36.0), nako.ui.FormRow { label: "Status", label_w: if left_w < 330.0 { 62.0 } else { 92.0 } })
+    let row = nako.ui.Row { at: status, gap: 6.0 }
+    for (label, color) in [("Live", 0x10ad79u32), ("Paused", 0xeb9615u32), ("Draft", nako.ui.GREY)] {
+        let used = g.paper.badge(row.rest(), nako.ui.Badge { label: label.clone(), color })
+        row.skip(used + row.gap)
+    }
+    left.skip(8.0)
+    let actions = nako.ui.Row { at: left.next(38.0) }
+    let third = (left_w - 16.0) / 3.0
+    let size = if left_w < 310.0 { 12.0f32 } else { 14.0f32 }
+    g.paper.button(actions.next(third + 8.0), nako.ui.Button { label: "Open modal", size, kind: .Main }, press("modal"))
+    g.paper.button(actions.next(third - 16.0), nako.ui.Button { label: "Reset", size }, press("reset"))
+    g.paper.button(actions.rest(), nako.ui.Button { label: "Show toast", size }, press("toast"))
+
+    let right = if wide { nako.ui.spot(page.at.x + left_w + 56.0, page.y(), w - left_w - 56.0, 322.0) } else { nako.ui.spot(page.at.x, left.y() + 22.0 + notice_h, w, 322.0) }
+    let map = nako.ui.Column { at: right, gap: 12.0 }
+    let bar = nako.ui.Row { at: map.next(36.0) }
+    g.paper.zoom_controls(bar.last(184.0), g.zoom, press("-"), press("+"), press("0"))
+    g.head(bar.rest(), if w >= 310.0 { "Pan and zoom" } else { "Zoom" })
+    let view = map.rest()
+    g.paper.block(view, nako.ui.FILL, 14.0)
+    if g.paper.pan_zoom(mut g.zoom, view, 520.0, 270.0) is .Some(at) { g.route_map(at) }
+    if !g.notice.is_empty() {
+        let area = nako.ui.spot(left.at.x, left.y(), left_w, 54.0)
+        let _ = g.paper.toast(full, area, nako.ui.Toast { message: g.notice.clone(), color: 0x10ad79u32, icon: "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M8 12l3 3 5-6" }, press("dismiss"))
+    }
+    g.paper.is_loading = false
+    g.paper.scroll_bars(full, g.scroll)
+    if g.over == "modal" {
+        let body = g.paper.modal(full, nako.ui.Modal { title: "Display options", body_h: 148.0 }, press("close"))
+        g.map_options(body)
+        g.paper.button(nako.ui.spot(body.x + body.w - 88.0, body.y + body.h - 38.0, 88.0, 38.0), nako.ui.Button { label: "Done", kind: .Main }, press("close"))
+    }
+    if g.over == "reset" {
+        g.paper.confirm(full, nako.ui.Confirmation { title: "Reset view?", message: "This restores the default accent, labels, grid and zoom.", accept: "Reset" }, press("close"), press("restore"))
+    }
+}
+
+priv fn Gallery.map_options(mut g: Gallery, at: nako.ui.Spot) {
+    let rows = nako.ui.Column { at, gap: 10.0 }
+    for (label, is_on, action) in [("Show labels", g.options.labels, "labels"), ("Show grid", g.options.grid, "grid")] {
+        let field = g.paper.form_row(rows.next(38.0), nako.ui.FormRow { label: label.clone() })
+        let row = nako.ui.Row { at: field }
+        g.paper.toggle(row.last(44.0), nako.ui.Switch { label: label.clone(), is_on }, press(action))
+    }
+}
+
+priv fn Gallery.route_map(mut g: Gallery, at: nako.ui.Spot) {
+    let view = g.zoom.view
+    let scale = at.w / 520.0
+    let (x, y) = (at.x - view.x, at.y - view.y)
+    if g.options.grid {
+        for i in 1..18u64 { g.paper.block(nako.ui.spot(at.x + i.to_f32() * 29.0 * scale, at.y, 1.0, at.h), nako.ui.HOVER, 0.0) }
+        for i in 1..10u64 { g.paper.block(nako.ui.spot(at.x, at.y + i.to_f32() * 27.0 * scale, at.w, 1.0), nako.ui.HOVER, 0.0) }
+    }
+    let stops: [(f32, f32, str, bool); 11] = [
+        (50.0, 170.0, "Grove", true), (142.0, 170.0, "Canal", true), (230.0, 82.0, "Park", false), (365.0, 82.0, "Cedar", false), (457.0, 174.0, "Lake", true),
+        (64.0, 54.0, "Pier", false), (210.0, 170.0, "Market", true), (318.0, 170.0, "Hill", true), (452.0, 36.0, "Bay", false),
+        (268.0, 228.0, "South", true), (365.0, 217.0, "East", true)
+    ]
+    for (color, route) in [(0x0cb49au32, [5u64, 1, 6, 7, 8]), (0xf39c3du32, [9u64, 6, 2, 3, 10]), (nako.ui.ACCENT, [0u64, 1, 2, 3, 4])] {
+        let path = ""
+        for i in route {
+            let one = stops[i]
+            path.push("${if path.is_empty() { "M" } else { "L" }}${x + one.0 * scale} ${y + one.1 * scale}")
+        }
+        g.paper.path(view, 6.0 * scale, "", path, color)
+    }
+    for i in 0..stops.len() {
+        let (a, b, name, below) = stops[i]
+        let (cx, cy) = (at.x + a * scale, at.y + b * scale)
+        let r = 7.0 * scale
+        g.paper.path(view, 3.0 * scale, "", "M${cx - view.x - r} ${cy - view.y}a${r} ${r} 0 1 0 ${r * 2.0} 0a${r} ${r} 0 1 0 ${-r * 2.0} 0", nako.ui.INK)
+        g.paper.path(view, 11.0 * scale, "", "M${cx - view.x} ${cy - view.y}h0.1", nako.ui.PAPER)
+        if g.options.labels {
+            let dy = if below { 12.0f32 } else { -30.0f32 }
+            g.paper.write(nako.ui.spot(cx - (if i == 6 { 54.0f32 } else { 38.0f32 }) * scale, cy + dy * scale, 76.0 * scale, 18.0 * scale), name, nako.ui.Type { size: 13.0 * scale, face: nako.ui.MEDIUM, align: .Center })
+        }
+    }
+}

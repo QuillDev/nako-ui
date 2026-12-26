@@ -19,3 +19,13 @@ pub fn Paper.raised<Msg>(mut p: Paper<Msg>, window: Spot, at: Spot, radius: f32)
     p.shadow(at, radius)
     p.frame(at, PAPER, LINE, radius)
 }
+
+/// A modal or toast stops a press even in the gaps between its controls.
+fn Paper.floating_panel<Msg>(mut p: Paper<Msg>, at: Spot, radius: f32) {
+    let corners = if p.skin is .Some(skin) { skin.radius } else { radius }
+    p.shadow(at, corners)
+    p.open(at)
+    let i = p.regions.len() - 1
+    p.regions[i].blocks_input = true
+    if !p.is_loading && p.skin is .Some(_) { p.plate(at, .Normal) } else { p.frame(at, PAPER, LINE, corners) }
+}
