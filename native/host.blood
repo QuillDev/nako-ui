@@ -1,0 +1,22 @@
+namespace nako.native
+
+pub bundle Window = { ui.WindowHost }
+pub bundle Dialogs = { nako.desktop.Dialogs }
+pub bundle Files = { nako.platform.Win }
+pub bundle Audio = { nako.platform.Sound.Live }
+pub bundle Playback = { nako.platform.Media.Live }
+pub bundle TrayHost = { nako.platform.Bus }
+/// Provide once at the application root. Workers share devices, not windows.
+pub bundle Host = { ui.WindowHost, nako.desktop.Dialogs, nako.platform.Win, nako.platform.Bus, nako.platform.MediaApi }
+pub bundle Devices = { nako.platform.Sound.Live, nako.platform.Media.Live }
+
+pub fn text_sizes() -> ui.TextSizes needs { ui.WindowHost } { nako.desktop.text_sizes() }
+
+/// Windows shows nothing when a program without a console ends, so this says why.
+pub fn window_error(title: str, reason: str, log: str) needs { std.sys.Fs, Dialogs } {
+    if !(std.os.target() is .Windows) { return }
+    let said = (try std.sys.Fs.read_text(log)).ok() ?? ""
+    let lines: Vec<str> = []
+    for line in said.split("\n") { let l = line.trim(); if l.len() > 0 && !lines.contains(l) && lines.len() < 8 { lines.push(l.clone()) } }
+    nako.desktop.alert(title, "$reason\n\n${if lines.len() > 0 { std.text.join(lines, "\n") } else { "Windows gave no reason." }}\n\nThis is also in $log")
+}

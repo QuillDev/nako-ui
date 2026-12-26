@@ -3,7 +3,8 @@ namespace nako.desktop
 pub enum Copied { Files(Vec<str>), Png(Vec<u8>), Picture { w: u32, h: u32, rgba: Vec<u8> } }
 
 /// Copy before closing the clipboard. Two windows can paste without sharing a scratch buffer.
-pub fn copied() -> Option<Copied> needs { Dialogs } {
+pub fn copied() -> Option<Copied> needs { Dialogs, std.sys.Process } {
+    if std.os.target() is .Linux { return (try from_wayland()).ok() ?? .None }
     if !(std.os.target() is .Windows) { return .None }
     for _ in 0..20 {
         if Dialogs.open_clipboard(0) != 0 {
@@ -32,7 +33,7 @@ fn dropped_files(drop: u64) -> Option<Copied> needs { Dialogs } {
     let path: Vec<u16> = Vec.filled(32768, 0)
     for i in 0..count {
         let n = Dialogs.dropped(drop, i, mut path, 32768).to_u64()
-        if n > 0 && n < 32768 && (try std.sys.utf16_slice_to_utf8(path.view_of()[0..n])).ok() is .Some(name) { paths.push(name.clone()) }
+        if n > 0 && n < 32768 && (try std.sys.utf16_slice_to_utf8(path.view_of()[0..n])).ok() is .Some(name) { paths.push(name.replace("\\", "/")) }
     }
     if paths.len() == 0 { .None } else { .Some(Copied.Files(paths)) }
 }
@@ -76,3 +77,21 @@ fn picture(bitmap: u64) -> Option<Copied> needs { Dialogs } {
     }
     .Some(Copied.Picture { w: info.width.to_u32(), h: info.height.to_u32(), rgba })
 }
+
+/// Blood reads only text from the clipboard, so ask the desktop's own tool for the rest.
+priv fn clipboard(move args: Vec<str>) -> Vec<u8> needs { std.sys.Process } fails { std.sys.IoError } {
+    std.sys.run_bytes(std.sys.Command { program: "wl-paste", args, cwd: "", stdout: .Capture, stderr: .Capture, timeout_ns: 5_000_000_000 }, 0)?.stdout.clone()
+}
+
+priv fn from_wayland() -> Option<Copied> needs { std.sys.Process } fails { std.sys.IoError } {
+    let kinds = std.text.from_utf8_lossy(clipboard(["--list-types"])?).split("\n")
+    if kinds.contains("text/uri-list") {
+        let list = std.text.from_utf8_lossy(clipboard(["--no-newline", "--type", "text/uri-list"])?)
+        return .Some(.Files(file_paths(list)))
+    }
+    if !kinds.contains("image/png") { return .None }
+    let bytes = clipboard(["--type", "image/png"])?
+    if bytes.len() == 0 { .None } else { .Some(.Png(bytes)) }
+}
+
+pub fn file_paths(list: str) -> Vec<str> { nako.ui.file_paths(list, std.os.target() is .Windows) }

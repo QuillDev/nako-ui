@@ -1,0 +1,55 @@
+/// Duplex audio. One stream carries signed 16-bit mono samples in each direction at 48 kHz.
+namespace nako.native
+
+@derive(Copy)
+pub enum StreamError { Unavailable, Input, Output }
+
+pub linear struct Duplex {
+    priv mic: std.sys.ReadPipeChild
+    priv speaker: std.sys.IoChild
+    priv pcm: std.bytes.Bytes
+    priv at: u64 = 0
+}
+
+pub fn Duplex.open() -> Duplex needs { Mobile, std.sys.Process } fails { StreamError } {
+    if mobile() || !(std.os.target() is .Linux) { fail StreamError.Unavailable }
+    let mic = nako.platform.stream_input() ?? fail StreamError.Input
+    errdefer std.sys.ReadPipeChild.abort(move mic)
+    let speaker = nako.platform.stream_output() ?? fail StreamError.Output
+    Duplex { mic: move mic, speaker: move speaker, pcm: std.bytes.Bytes.new() }
+}
+
+pub fn Duplex.close(move stream: Duplex) needs { std.sys.Process } {
+    let Duplex { mic, speaker, .. } = move stream
+    std.sys.IoChild.abort(move speaker)
+    std.sys.ReadPipeChild.abort(move mic)
+}
+
+/// Writes what the speaker takes now, and leaves the rest in `waiting`.
+priv fn play_some(mut speaker: std.sys.IoChild, mut waiting: Vec<Vec<u8>>, mut at: u64) -> bool {
+    while waiting.len() > 0 {
+        if waiting[0].len() == 0 { waiting.drop_front(1); continue }
+        let wrote = try { speaker.write_some(waiting[0][at..waiting[0].len()])? } catch { e => return e.kind is .WouldBlock }
+        if wrote == 0 { return false }
+        at += wrote
+        if at < waiting[0].len() { continue }
+        waiting.drop_front(1)
+        at = 0
+    }
+    true
+}
+
+/// Flush queued sound and return the next whole samples, or none on disconnect.
+/// Append to the same queue between calls: its first packet may be partly written.
+pub fn Duplex.exchange(mut stream: Duplex, mut waiting: Vec<Vec<u8>>, ns: u64) -> Option<Vec<u8>> needs { std.sys.Process } {
+    let gone = (try stream.speaker.try_wait()).ok()
+    if !(gone is .Some(.None)) || !play_some(mut stream.speaker, mut waiting, mut stream.at) { return .None }
+    let got = try { stream.mic.read_within(mut stream.pcm, ns)? } catch {
+        e => return if e.kind is .TimedOut { .Some([]) } else { .None },
+    }
+    if got == 0 { return .None }
+    let whole = stream.pcm.len() - stream.pcm.len() % 2
+    let sound = stream.pcm.view_of()[0..whole].to_vec()
+    stream.pcm.consume(whole)
+    .Some(sound)
+}

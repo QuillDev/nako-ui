@@ -1,0 +1,63 @@
+namespace nako.platform
+
+priv fn microphone(rate: u64) -> std.sys.RawCommand {
+    let argv: Vec<std.bytes.Bytes> = []
+    for word in ["pw-record", "--raw", "--rate", "$rate", "--channels", "1", "--format", "s16", "-"] {
+        let b = std.bytes.Bytes.new()
+        b.push_str(word)
+        argv.push(move b)
+    }
+    std.sys.RawCommand.new(move argv)
+}
+
+/// Signed 16-bit mono samples, little endian. The pipe is owned until close, including cancellation.
+pub linear enum Capture { Device, Pipe { child: std.sys.ReadPipeChild } }
+@derive(Copy)
+pub enum InputError { Unavailable, MissingTool, Busy }
+
+pub fn Capture.open(rate: u64) -> Capture needs { std.sys.Process, Sound } fails { InputError } {
+    if std.os.target() is .Windows {
+        if !open_mic(rate) { fail InputError.Busy }
+        return .Device
+    }
+    if !(std.os.target() is .Linux) { fail InputError.Unavailable }
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: .Null, own_group: true, reset_sigpipe: true }
+    let child = try { std.sys.spawn_stdout_raw(microphone(rate), options)? } catch {
+        e => fail if e.kind is .NotFound { InputError.MissingTool } else { InputError.Busy },
+    }
+    .Pipe { child: move child }
+}
+
+pub fn Capture.read(mut c: Capture, mut pcm: std.bytes.Bytes, ns: u64) -> bool needs { Sound, std.sys.Process } {
+    let input: Capture = move c
+    match move input {
+        .Device => { c = Capture.Device; read_mic(ns / 1_000_000, mut pcm) },
+        .Pipe { child } => {
+            let ok = try { child.read_within(mut pcm, ns)? > 0 } catch { e => e.kind is .TimedOut }
+            c = Capture.Pipe { child }
+            ok
+        },
+    }
+}
+
+pub fn Capture.close(move c: Capture) needs { Sound, std.sys.Process } {
+    match move c { .Device => close_mic(), .Pipe { child } => std.sys.ReadPipeChild.abort(move child) }
+}
+
+priv fn pacat_words(mode: str) -> Vec<str> { [mode.clone(), "--raw", "--format=s16le", "--rate=48000", "--channels=1", "--latency-msec=60"] }
+
+priv fn listener() -> std.sys.RawCommand {
+    let argv: Vec<std.bytes.Bytes> = []
+    for word in ["pacat"] { let b = std.bytes.Bytes.new(); b.push_str(word); argv.push(move b) }
+    for word in pacat_words("--record") { let b = std.bytes.Bytes.new(); b.push_str(word); argv.push(move b) }
+    std.sys.RawCommand.new(move argv)
+}
+
+/// Independent 48 kHz mono input and output for duplex audio.
+pub fn stream_input() -> std.sys.ReadPipeChild needs { std.sys.Process } fails { std.sys.IoError } {
+    std.sys.spawn_stdout_raw(listener(), std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: .Null, own_group: true, reset_sigpipe: true })?
+}
+
+pub fn stream_output() -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+    std.sys.spawn_io(std.sys.Command { program: "pacat", args: pacat_words("--playback"), cwd: "", stdout: .Null, stderr: .Null, timeout_ns: 0 }, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true })?
+}

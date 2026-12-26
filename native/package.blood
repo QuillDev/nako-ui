@@ -1,0 +1,14 @@
+/// Native app entry point. The window hosts link their own renderer backends.
+Package {
+    name: "nako.native"
+    caps: []
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "nako.ui", allow_ffi: true }
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "linux_host", allow_ffi: true }
+        Dep { name: "mac_host", allow_ffi: true }
+        Dep { name: "nako.desktop", allow_ffi: true }
+        Dep { name: "nako.platform", allow_ffi: true }
+    ]
+}
