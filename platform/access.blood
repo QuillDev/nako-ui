@@ -80,3 +80,30 @@ fn check_access(path: [u16], me: u64) -> bool needs { Win } {
     }
     true
 }
+
+pub fn write_private(folder: str, name: str, body: str) -> bool needs { std.sys.Fs, Win } {
+    if std.os.target() is .Windows {
+        // Windows has no file modes, so access lists do this. Each is read back, and nothing is saved where others could read it.
+        if (try std.sys.Fs.make_dir_all(std.path.parent(folder) ?? ".")).ok() is .None { return false }
+        if !private_folder(folder) { return false }
+    } else if !((try std.sys.Fs.exists(folder)).ok() ?? false) {
+        let parent = std.path.parent(folder) ?? "."
+        if (try std.sys.Fs.make_dir_all(parent)).ok() is .None { return false }
+        // Only the owner may open a newly created folder.
+        if (try std.sys.Fs.create_dir_mode(folder, 0o700)).ok() is .None { return false }
+    }
+    let to = std.path.join(folder, name)
+    let part = "$to.part"
+    try { std.sys.Fs.remove(part)? } catch { e => if !(e.kind is .NotFound) { return false } }
+    try {
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(part), .CreateNew, 0o600)?
+        defer std.sys.Fs.close_quiet(move fd)
+        // Checked while it is still empty.
+        if std.os.target() is .Windows && !private_file(part) { return false }
+        std.sys.Fs.write_all(fd, std.bytes.of_str(body))?
+        std.sys.Fs.sync(fd, .Stable)?
+        std.sys.Fs.rename(part, to)?
+        if std.os.target() is .Windows && !is_private(to) { std.sys.Fs.remove(to)?; return false }
+        true
+    } catch { std.sys.IoError { .. } => false }
+}

@@ -1,0 +1,31 @@
+namespace nako.native
+
+pub fn mobile() -> bool needs { Mobile } { Mobile.here() == 1 }
+
+pub fn open_link(url: str) -> bool needs { Mobile, Files, std.sys.Process } {
+    if mobile() { return nako.platform.web_link(url) && Mobile.open(std.bytes.of_str(url)) == 1 }
+    nako.platform.open_link(url)
+}
+
+pub fn pick(pictures: bool) -> Option<Vec<str>> needs { Mobile, Dialogs, std.sys.Process } {
+    if !mobile() { return nako.desktop.pick(pictures) }
+    let out: Vec<u8> = Vec.zeroed_u8(65536)
+    let n = Mobile.pick(if pictures { 1 } else { 0 }, mut out)
+    .Some([line.clone() for line in std.text.from_utf8_lossy(out[0..n.to_u64()]).split("\n") if line.len() > 0])
+}
+
+pub fn copied() -> Option<nako.desktop.Copied> needs { Mobile, Dialogs, std.sys.Process } {
+    if mobile() { .None } else { nako.desktop.copied() }
+}
+
+pub fn file_paths(list: str) -> Vec<str> { nako.desktop.file_paths(list) }
+
+/// Some clipboards can hold an image alongside unrelated text.
+@derive(Copy)
+pub enum Paste { Text, FilesOrText, Both }
+pub fn paste(text: str) -> Paste {
+    if std.os.target() is .Windows { return .Both }
+    if text.len() == 0 || text.starts_with("/") || text.starts_with("file://") { .FilesOrText } else { .Text }
+}
+
+pub fn transparent_windows() -> bool { std.os.target() is .Windows }

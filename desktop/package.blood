@@ -2,7 +2,7 @@
 Package {
     name: "nako.desktop"
     caps: []
-    deps: [Dep { name: "ui", allow_ffi: true }]
+    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "nako.ui", allow_ffi: true }]
     ffi: Ffi {
         symbols: [
             "calloc", "free", "memcpy", "RegGetValueW", "__acrt_iob_func", "fwrite"

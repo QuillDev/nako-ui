@@ -61,8 +61,9 @@ Components for Blood apps, black and white, drawn by the app itself. The same co
 
 - `ui`: the components: buttons, segments, navs, fields, dropdown, searchable list, data grid, line charts, detail card, modals, confirmations, form rows, color swatches, switches, badges, toasts, pan and zoom, drawer, sidebar, tooltip, scrolling, rows and columns. Each can draw itself while it loads.
 - `web`: the browser host: keys, clipboard, touch, links and downloads
-- `desktop`: native text measurement, plus the Windows file picker, clipboard, alerts and theme
-- `platform`: the Linux system tray, media playback and H.264 decoding, plus standalone Windows audio, files, links, resources and process operations
+- `native`: Nako Native, the app entry point for windows, text, files, theme, notifications, audio, media and the tray. It connects the UI to the renderer hosts and platform services.
+- `desktop`: native text measurement, file pickers, clipboard, dialogs and theme helpers
+- `platform`: standalone services for files, links, audio, media, the tray, resources and process operations
 - `gallery`: every component with made-up data, shared by `gallery-web`, `gallery-native` and the kit runner in `gallery-desktop`
 - `renderer`: [nako-renderer](https://github.com/QuillDev/nako-renderer), the native renderer for both desktop examples
 - `example`: a small browser app that splits a bill
@@ -81,9 +82,17 @@ Components for Blood apps, black and white, drawn by the app itself. The same co
 
 ## Use it
 
-For native apps, pin this repository as a submodule and run `git submodule update --init --recursive`. Include `nako-ui/kit/*` and `nako-ui/ui` in `workspace.blood`. For desktop `ui.app.Runner` windows also include `linux-host`, `mac-host` and `renderer/{gfx,host,paint,presenter,recovery,vulkan,metal,metal_frame}` from this checkout. List each renderer directory separately, as in [the workspace](workspace.blood). Give the app dependencies on `linux_host`, `mac_host` and `host` with `allow_ffi: true`. Native host calls need workspace access to `std.Unsafe`.
+For native apps, pin this repository as a submodule and run `git submodule update --init --recursive`. Include `kit/*`, `ui`, `native`, `desktop`, `platform`, `linux-host`, `mac-host` and the individual renderer directories in your [workspace](workspace.blood). Depend on `nako.native` with `allow_ffi: true` alongside the UI packages you draw with. The app doesn't need a dependency on a renderer or a platform host.
 
-For Windows dialogs and clipboard access, include `nako-ui/desktop`, depend on `nako.desktop` with `allow_ffi: true` and provide `nako.desktop.Dialogs`.
+For just a window, [the desktop gallery](gallery-desktop/main.blood) uses `provide { nako.native.Window }` and `nako.native.text_sizes()`. For windows and device services, provide the host and shared devices together at the root:
+
+```blood
+provide { std.Unsafe } {
+    provide { std.sys.Host, std.tasks.PoolTasks, nako.native.Host, nako.native.Devices, nako.native.Mobile.Absent } { start() }
+}
+```
+
+On mobile, supply the activity's implementation of `nako.native.Mobile` instead of `Mobile.Absent`. The application chooses layout and behavior by available space, form factor and capabilities. The library chooses the native implementation.
 
 For Windows services without a UI, include just `nako-ui/platform` and depend on `nako.platform` with `allow_ffi: true`. Provide `nako.platform.Win` at the root. For audio, add `nako.platform.Sound.Live` to the same `provide` so workers share one microphone and playback queue.
 

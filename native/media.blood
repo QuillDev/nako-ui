@@ -1,0 +1,16 @@
+namespace nako.native
+
+pub fn supports_media(phone: bool) -> bool { !phone && std.os.target() is .Linux }
+
+pub fn open_media(id: u64, data: [u8], video: bool) -> bool needs { Playback } { nako.platform.Media.open(id, data, video) }
+pub fn close_media(id: u64) needs { Playback } { nako.platform.Media.close(id) }
+pub fn set_playing(id: u64, on: bool) needs { Playback } { nako.platform.Media.play(id, on) }
+pub fn seek(id: u64, at_ns: i64, exact: bool) needs { Playback } { nako.platform.Media.seek(id, at_ns, exact) }
+pub fn rate(id: u64, thousandths: i32) needs { Playback } { nako.platform.Media.rate(id, thousandths) }
+pub fn volume(id: u64, thousandths: i32, muted: bool) needs { Playback } { nako.platform.Media.volume(id, thousandths, muted) }
+pub fn look(id: u64) -> nako.platform.Playback needs { Playback } { nako.platform.Media.look(id) }
+pub fn video_ready() -> bool needs { Playback } { nako.platform.Media.video_ready() }
+pub fn video_open() -> bool needs { Playback } { nako.platform.Media.video_open() }
+pub fn video_close() needs { Playback } { nako.platform.Media.video_close() }
+pub fn video_take(packet: [u8]) -> i32 needs { Playback } { nako.platform.Media.video_take(packet) }
+pub fn video_picture() -> Option<nako.platform.Picture> needs { Playback } { nako.platform.Media.video_picture() }

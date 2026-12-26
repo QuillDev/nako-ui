@@ -1,0 +1,53 @@
+namespace nako.native
+
+pub fn play(round: u64, pcm: [u8]) -> bool needs { Audio } { nako.platform.play(round, pcm) }
+pub fn level() -> Option<f64> needs { Audio } { nako.platform.level() }
+pub fn stop_before(round: u64) needs { Audio } { nako.platform.stop_before(round) }
+
+pub linear enum Recording { MobileInput { buffer: Vec<u8> }, Input { device: nako.platform.Capture } }
+pub enum MicError { Denied, Unavailable, MissingTool(str), Busy }
+
+pub fn Recording.open(rate: u64) -> Recording needs { Mobile, Audio, std.sys.Process } fails { MicError } {
+    if mobile() {
+        if rate != 16000 { fail MicError.Unavailable }
+        let on = Mobile.microphone(1)
+        if on < 0 { fail MicError.Denied }
+        if on == 0 { fail MicError.Busy }
+        return .MobileInput { buffer: Vec.zeroed_u8(8192) }
+    }
+    let device = try { nako.platform.Capture.open(rate)? } catch {
+        why => fail match why { .MissingTool => MicError.MissingTool("pw-record"), .Unavailable => MicError.Unavailable, .Busy => MicError.Busy },
+    }
+    .Input { device: move device }
+}
+
+pub fn Recording.read(mut r: Recording, mut pcm: std.bytes.Bytes, ns: u64) -> bool needs { Mobile, Audio, std.sys.Process } {
+    let input: Recording = move r
+    match move input {
+        .MobileInput { buffer } => {
+            let got = Mobile.hear(mut buffer)
+            if got > 0 { pcm.push_bytes(buffer[0..got.to_u64()]) }
+            r = Recording.MobileInput { buffer }
+            got > 0
+        },
+        .Input { device } => { let ok = device.read(mut pcm, ns); r = Recording.Input { device }; ok },
+    }
+}
+
+pub fn Recording.close(move r: Recording) needs { Mobile, Audio, std.sys.Process } {
+    match move r {
+        .MobileInput { .. } => { let _ = Mobile.microphone(0) },
+        .Input { device } => device.close(),
+    }
+}
+
+/// Mobile reads already span a tick. For queued device audio meter only the newest 10 ms.
+pub fn Recording.meter_from(r: Recording, rate: u64, end: u64, last: u64) -> u64 {
+    if std.os.target() is .Windows && !r.paced() {
+        let whole = end - end % 2
+        return std.num.max(last, whole - std.num.min(rate / 100 * 2, whole))
+    }
+    last
+}
+
+pub fn Recording.paced(r: Recording) -> bool { r is .MobileInput { .. } }

@@ -12,7 +12,10 @@ struct FileDialog {
 }
 
 /// Cancellation returns an empty list. `.None` means the dialog couldn't open.
-pub fn pick(pictures: bool) -> Option<Vec<str>> needs { Dialogs } {
+pub fn pick(pictures: bool) -> Option<Vec<str>> needs { Dialogs, std.sys.Process } {
+    if std.os.target() is .Linux {
+        return (try run_picker(if pictures { ["--file-filter=Images | *.png *.jpg *.jpeg *.gif *.webp"] } else { ["--multiple", "--separator=\n"] })).ok()
+    }
     if !(std.os.target() is .Windows) { return .None }
     let window = Dialogs.foreground()
     let pid: [u32; 1] = [0]
@@ -49,5 +52,15 @@ pub fn pick(pictures: bool) -> Option<Vec<str>> needs { Dialogs } {
         start = i + 1
     }
     if paths.len() == 0 && folder.len() > 0 { paths.push(folder) }
-    .Some(paths)
+    .Some([p.replace("\\", "/") for p in paths])
+}
+
+/// Asks the desktop's own picker. Fails when there isn't one.
+priv fn run_picker(move more: Vec<str>) -> Vec<str> needs { std.sys.Process } fails { std.sys.IoError } {
+    let args: Vec<str> = ["--file-selection"]
+    args.append_move(move more)
+    let said = std.sys.run_bytes(std.sys.Command {
+        program: "zenity", args, cwd: "", stdout: .Capture, stderr: .Capture, timeout_ns: 600_000_000_000
+    }, 0)?
+    [line.trim() for line in std.text.from_utf8_lossy(said.stdout).split("\n") if line.trim().len() > 0]
 }

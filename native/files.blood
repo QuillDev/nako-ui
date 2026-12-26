@@ -1,0 +1,32 @@
+namespace nako.native
+
+pub fn config_root() -> str needs { std.sys.Env } { nako.platform.config_root() }
+pub fn runtime_folder(local: str, name: str) -> str needs { std.sys.Env } { nako.platform.runtime_folder(local, name) }
+pub fn downloads() -> str needs { Files, std.sys.Env } { nako.platform.downloads() ?? std.path.join(std.sys.home_dir() ?? ".", "Downloads") }
+pub fn download_name(name: str) -> str { nako.platform.download_name(name) }
+pub fn show_file(path: str) -> bool needs { Files, std.sys.Process } { nako.platform.show_file(path) }
+pub fn program(path: str) -> std.sys.Command { std.sys.command(nako.platform.native_path(path)) }
+
+pub fn write_private(folder: str, name: str, body: str) -> bool needs { Files, std.sys.Fs } { nako.platform.write_private(folder, name, body) }
+/// File modes on other hosts are set at creation.
+pub fn uses_acl() -> bool { std.os.target() is .Windows }
+pub fn restrict_folder(folder: str) -> bool needs { Files } { !uses_acl() || nako.platform.private_folder(folder) }
+
+pub fn built_in(name: str) -> Option<Vec<u8>> needs { Files } { nako.platform.built_in(name) }
+pub fn embedded_assets() -> bool { std.os.target() is .Windows }
+pub fn asset_folder(local: str) -> str needs { std.sys.Fs } {
+    if embedded_assets() { return local.clone() }
+    let exe = (try std.sys.Fs.read_link("/proc/self/exe")).ok() ?? ""
+    std.path.parent(exe) ?? "."
+}
+
+pub fn start_log(folder: str, path: str) needs { Files } {
+    if std.os.target() is .Windows {
+        let _ = nako.platform.private_folder(folder)
+        let _ = nako.platform.start_log(path)
+    }
+}
+
+pub fn remove_old_program() -> bool needs { Files } { nako.platform.remove_old_program() }
+pub fn replace_program(path: str) -> bool needs { Files } { nako.platform.replace_program(path) }
+pub fn restart() -> bool needs { Files } { nako.platform.restart() }
