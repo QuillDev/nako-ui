@@ -1283,10 +1283,12 @@ uint64_t blood_ui_haptic(uint64_t host, uint64_t kind) { (void)host; (void)kind;
 uint64_t blood_ui_set_screen_share_private(uint64_t host, uint64_t hidden) { (void)host; (void)hidden; return 0u; }
 uint64_t blood_ui_set_dock_icon_visible(uint64_t host, uint64_t visible) { (void)host; (void)visible; return 0u; }
 uint64_t blood_ui_panel_has_key_focus(uint64_t host) { (void)host; return 0u; }
+// Wayland lets no window know or choose its place.
 uint64_t blood_ui_panel_origin(uint64_t host, float *xy_out, uint64_t xy_cap) {
-    (void)host; (void)xy_out; (void)xy_cap; return 0u;
+    BORROW_SHELL(s, host);
+    if (!s || s->dead || s->kind != UI_SURFACE_XCB || !xy_out || xy_cap < 2u) return 0u;
+    return x11_place(s, xy_out) ? 1u : 0u;
 }
-// Wayland lets no window choose its place.
 uint64_t blood_ui_set_panel_origin(uint64_t host, float x, float y) {
     BORROW_SHELL(s, host);
     if (!s || s->dead || s->kind != UI_SURFACE_XCB || !isfinite(x) || !isfinite(y)) return 0u;

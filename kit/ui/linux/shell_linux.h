@@ -351,6 +351,7 @@ UI_LINUX_INTERNAL uint64_t x11_set_window_level(LinuxShell *s, uint64_t level);
 UI_LINUX_INTERNAL uint64_t x11_window_act(LinuxShell *s, uint64_t act, uint32_t edges);
 UI_LINUX_INTERNAL uint64_t x11_raise(LinuxShell *s);
 UI_LINUX_INTERNAL void     x11_move(LinuxShell *s, float x, float y);
+UI_LINUX_INTERNAL bool     x11_place(LinuxShell *s, float *xy);
 UI_LINUX_INTERNAL uint64_t x11_toggle_fullscreen(LinuxShell *s);
 UI_LINUX_INTERNAL void     x11_set_title(LinuxShell *s);
 UI_LINUX_INTERNAL uint64_t fill_x11_display(LinuxShell *s, bool at_pointer, UiDisplayMetrics *out);

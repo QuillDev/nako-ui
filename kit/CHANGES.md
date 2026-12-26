@@ -37,3 +37,4 @@ The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0
 - `WindowHost.renderers`, `renderer` and `set_renderer` list what can draw here, say what drew a window, and pick one. Windows takes a new pick for windows opened later (`ui/host/abi.blood`, `ui/ui_host_abi.h`, `ui/ui_host_abi_gen.h`, `ui/linux/`, `android-host/`).
 - `web/js/window.js` can hand the module functions its packages import, such as a renderer's.
 - Updated `kit/` README and `AGENTS.md` package paths from upstream `pkg/` to `kit/`.
+- `ui/linux/`: `Window.panel_origin` works on X11 and gives the outer corner that `set_panel_origin` takes. Wayland still gives none.
