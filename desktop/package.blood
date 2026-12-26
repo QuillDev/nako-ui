@@ -1,2 +1,16 @@
-/// The desktop host: what a native window has to supply to the components.
-Package { name: "nako.desktop", caps: [], deps: [Dep { name: "ui", allow_ffi: true }] }
+/// Native window services and desktop controls.
+Package {
+    name: "nako.desktop"
+    caps: []
+    deps: [Dep { name: "ui", allow_ffi: true }]
+    ffi: Ffi {
+        symbols: [
+            "calloc", "free", "memcpy", "RegGetValueW", "__acrt_iob_func", "fwrite"
+            "MessageBoxW", "CoInitializeEx", "CoUninitialize", "GetForegroundWindow", "GetWindowThreadProcessId", "GetCurrentProcessId"
+            "GetOpenFileNameW", "CommDlgExtendedError", "OpenClipboard", "CloseClipboard", "Sleep", "RegisterClipboardFormatW"
+            "GetClipboardData", "GlobalSize", "GlobalLock", "GlobalUnlock", "DragQueryFileW", "GetObjectW"
+            "GetDC", "ReleaseDC", "GetDIBits"
+        ]
+        windows: Link { libs: ["advapi32", "comdlg32", "gdi32", "ole32", "shell32", "user32"] }
+    }
+}

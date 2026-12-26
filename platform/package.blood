@@ -1,0 +1,21 @@
+/// Standalone platform services. No window, UI kit or application resources required.
+Package {
+    name: "nako.platform"
+    caps: []
+    ffi: Ffi {
+        symbols: [
+            "calloc", "free", "memcpy", "CloseHandle", "GetLastError", "GetModuleFileNameW"
+            "FindResourceW", "SizeofResource", "LoadResource", "LockResource", "SetFileAttributesW", "MoveFileExW"
+            "CopyFileW", "DeleteFileW", "CreateProcessW", "__acrt_iob_func", "_wfreopen", "setvbuf"
+            "_fileno", "_get_osfhandle", "SetStdHandle", "CoInitializeEx", "CoUninitialize", "ShellExecuteW"
+            "ILCreateFromPathW", "ILFree", "SHOpenFolderAndSelectItems", "SHGetKnownFolderPath", "CoTaskMemFree", "wcsnlen"
+            "OpenProcessToken", "GetCurrentProcess", "GetTokenInformation", "IsValidSid", "EqualSid", "IsWellKnownSid"
+            "GetNamedSecurityInfoW", "GetAce", "LocalFree", "BuildTrusteeWithSidW", "SetEntriesInAclW", "InitializeSecurityDescriptor"
+            "SetSecurityDescriptorDacl", "SetSecurityDescriptorControl", "CreateDirectoryW", "GetFileAttributesW", "SetNamedSecurityInfoW", "CreateEventW"
+            "WaitForSingleObject", "GetTickCount64", "waveInOpen", "waveInPrepareHeader", "waveInAddBuffer", "waveInStart"
+            "waveInReset", "waveInUnprepareHeader", "waveInClose", "waveOutOpen", "waveOutPrepareHeader", "waveOutWrite"
+            "waveOutGetPosition", "waveOutReset", "waveOutUnprepareHeader", "waveOutClose"
+        ]
+        windows: Link { libs: ["advapi32", "ole32", "shell32", "winmm"] }
+    }
+}
