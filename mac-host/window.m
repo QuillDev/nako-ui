@@ -170,7 +170,12 @@ uint64_t blood_ui_window_act(uint64_t host, uint64_t act, uint64_t edges) {
 UiMetal *ui_metal_create(void *layer, uint32_t w, uint32_t h, float scale, bool headless) {
     UiMetal *m = calloc(1, sizeof *m);
     if (!m) return NULL;
-    if (layer) ((__bridge CAMetalLayer *)layer).opaque = NO;
+    if (layer) {
+        CAMetalLayer *shown = (__bridge CAMetalLayer *)layer;
+        shown.opaque = NO;
+        // Frames are in pixels. The shell sets this again only when the screen's scale changes.
+        shown.contentsScale = scale;
+    }
     m->handle = mac_frame_open((uintptr_t)layer);
     if (!m->handle) { free(m); return NULL; }
     m->headless = headless;
