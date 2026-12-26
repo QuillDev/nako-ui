@@ -201,7 +201,7 @@ function readClipSlot(clips, clipCount, slot) {
   return { rect: [x, y, cw, ch], radii }
 }
 
-function clip(ctx, [x, y, w, h], radii = null) {
+export function clip(ctx, [x, y, w, h], radii = null) {
   if (x === 0 && y === 0 && w === 0 && h === 0) return
   const cw = finiteNonNeg(w)
   const ch = finiteNonNeg(h)
@@ -322,17 +322,19 @@ export function hasOverlayQuads(frame) {
   return false
 }
 
+// Canvas expects straight sRGB; the GPU records contain premultiplied linear color.
+export function color(data, p) {
+  const half = off => decodeHalf(data.getUint16(off, true))
+  const rawA = half(p + 6)
+  if (!(rawA > 0) || !Number.isFinite(rawA)) return 'transparent'
+  const a = Math.min(1, rawA)
+  return `rgba(${linToSrgbByte(half(p) / rawA)},${linToSrgbByte(half(p + 2) / rawA)},${linToSrgbByte(half(p + 4) / rawA)},${a})`
+}
+
 // Rounded rectangles, rounded clips, and linear gradients for browsers without WebGPU, sharing
 // the quad-rendering body with the pre-bucketed interleaved Canvas 2D pass.
-function createQuadPainter(ctx, frame, data, fbClipCount, field, pointerFocus, scale) {
+export function createQuadPainter(ctx, frame, data, fbClipCount, field, pointerFocus, scale) {
   const half = p => decodeHalf(data.getUint16(p, true))
-  // Canvas expects straight sRGB; the GPU records contain premultiplied linear color.
-  function color(p) {
-    const rawA = half(p + 6)
-    if (!(rawA > 0) || !Number.isFinite(rawA)) return 'transparent'
-    const a = Math.min(1, rawA)
-    return `rgba(${linToSrgbByte(half(p) / rawA)},${linToSrgbByte(half(p + 2) / rawA)},${linToSrgbByte(half(p + 4) / rawA)},${a})`
-  }
   return function drawOne(p, flags) {
     if ((field || pointerFocus) && isSuppressedQuad(data, p, field, pointerFocus)) return
     const x = data.getFloat32(p + QUAD.rect, true)
@@ -370,13 +372,13 @@ function createQuadPainter(ctx, frame, data, fbClipCount, field, pointerFocus, s
         const g = vertical
           ? ctx.createLinearGradient(x, y, x, y + h)
           : ctx.createLinearGradient(x, y, x + w, y)
-        g.addColorStop(0, color(p + QUAD.fill))
-        g.addColorStop(1, color(p + QUAD.secondInk))
+        g.addColorStop(0, color(data, p + QUAD.fill))
+        g.addColorStop(1, color(data, p + QUAD.secondInk))
         ctx.fillStyle = g
         const rimAlpha = Math.min(1, finiteNonNeg(half(p + QUAD.shadow + 2)))
         if (border > 0 && rimAlpha > 0.001) strokeStyle = `rgba(255,255,255,${rimAlpha})`
       } else {
-        ctx.fillStyle = color(p + QUAD.fill)
+        ctx.fillStyle = color(data, p + QUAD.fill)
         if (kind === QUAD_KIND.rect) {
           blur = finiteNonNeg(half(p + QUAD.shadow))
           const rawDy = half(p + QUAD.shadow + 2)
@@ -385,7 +387,7 @@ function createQuadPainter(ctx, frame, data, fbClipCount, field, pointerFocus, s
           hasShadow = blur > 0.01 && sa > 0.001
         }
         if (border > 0 && kind !== QUAD_KIND.glow && kind !== QUAD_KIND.vibrancy) {
-          strokeStyle = color(p + QUAD.secondInk)
+          strokeStyle = color(data, p + QUAD.secondInk)
         }
       }
       ctx.beginPath()
@@ -803,10 +805,9 @@ export function picture(src) {
 }
 
 /** A picture's shape in one color. */
-const shapes = new Map()
+const shapes = new WeakMap()
 function filled(image, color) {
-  const name = `${color} ${image.src}`
-  let own = shapes.get(name)
+  let own = shapes.get(image)?.get(color)
   if (!own) {
     own = Object.assign(document.createElement('canvas'), { width: image.naturalWidth, height: image.naturalHeight })
     const ink = own.getContext('2d')
@@ -814,7 +815,8 @@ function filled(image, color) {
     ink.globalCompositeOperation = 'source-in'
     ink.fillStyle = color
     ink.fillRect(0, 0, own.width, own.height)
-    shapes.set(name, own)
+    if (!shapes.has(image)) shapes.set(image, new Map())
+    shapes.get(image).set(color, own)
   }
   return own
 }
@@ -823,7 +825,7 @@ function filled(image, color) {
  * A run that isn't text. U+E000 is a picture: sources to try in order, then letters to fall back to, split by "|".
  * U+E001 is a line in the run's own points: width, dash, then its path. U+E002 is a 24-point icon's path.
  */
-function paintMark(ink, { text, ink: color, size, x, y, w, h }) {
+export function paintMark(ink, { text, ink: color, size, x, y, w, h }, lookup = picture) {
   const kind = text.charCodeAt(0), parts = text.slice(1).split('|')
   ink.translate(x, y)
   if (kind === 0xe000) {
@@ -850,8 +852,8 @@ function paintMark(ink, { text, ink: color, size, x, y, w, h }) {
     for (const part of parts) {
       const isCircle = part.startsWith('circle:')
       const isShape = part.startsWith('ink:')
-      const own = picture(part.replace(/^(circle|ink):/, ''))
-      if (own.state === 'loading') return
+      const own = lookup(part.replace(/^(circle|ink):/, ''))
+      if (own.state === 'loading') break
       if (own.state === 'missing') continue
       framed(isCircle)
       const { naturalWidth: iw, naturalHeight: ih } = own.image

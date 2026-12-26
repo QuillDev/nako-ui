@@ -6,6 +6,8 @@ namespace nako.ui
 pub const REGULAR: u8 = 0u8
 pub const MEDIUM: u8 = 1u8
 pub const SEMIBOLD: u8 = 2u8
+/// Host picture runs use a dedicated slot below FACE_USER, not a prefix in user text.
+priv const PICTURE_FACE: u8 = 15u8
 
 @derive(Copy)
 pub struct Type { pub size: f32 = 13.0, pub face: u8 = 0u8, pub ink: u32 = 0x1000000u32, pub align: ui.TextAlign = .Left }
@@ -45,7 +47,9 @@ pub struct Paper<Msg> { pub regions: Vec<Region<Msg>> = [], pub text: ui.TextSiz
     /// What is drawn next is on its way: words, pictures and controls show as shimmering bars, and nothing can be pressed.
     pub is_loading: bool = false,
     /// The host draws pictures, paths, icons and shimmering bars itself, as the browser one does. Otherwise the kit draws them.
-    pub has_host_marks: bool = false }
+    pub has_host_marks: bool = false,
+    /// The host takes picture runs but the kit still draws paths, icons, bars and fields.
+    pub has_host_pictures: bool = false }
 
 /// Starts a region. What is added next goes in it, and shows only inside it.
 pub fn Paper.open<Msg>(mut p: Paper<Msg>, at: Spot) { p.regions.push(Region { at, blocks: [], words: [], presses: [], entries: [], slides: [] }) }
@@ -113,9 +117,9 @@ pub fn Paper.paragraph<Msg>(mut p: Paper<Msg>, x: f32, y: f32, w: f32, text: str
 pub fn Paper.width<Msg>(p: Paper<Msg>, text: str, look: Type) -> f32 { p.text.width(text, look.face, look.size) }
 
 /// A picture: addresses to try in order, then letters for when none loads.
-pub fn Paper.picture<Msg>(mut p: Paper<Msg>, at: Spot, sources: str, letters: str) { if p.is_loading { p.bar(at); return }; p.mark(at, "\u{e000}${sources}|${letters}", Type { size: at.h * 0.5, ink: 0x6b6b76u32 }) }
+pub fn Paper.picture<Msg>(mut p: Paper<Msg>, at: Spot, sources: str, letters: str) { if p.is_loading { p.bar(at); return }; p.mark(at, "\u{e000}${sources}|${letters}", Type { size: at.h * 0.5, ink: 0x6b6b76u32, face: PICTURE_FACE }) }
 /// A picture used as a shape and filled with one color, such as a wordmark.
-pub fn Paper.stamp<Msg>(mut p: Paper<Msg>, at: Spot, source: str, letters: str, ink: u32) { if p.is_loading { p.bar(at); return }; p.mark(at, "\u{e000}ink:${source}|${letters}", Type { size: at.h * 0.5, ink }) }
+pub fn Paper.stamp<Msg>(mut p: Paper<Msg>, at: Spot, source: str, letters: str, ink: u32) { if p.is_loading { p.bar(at); return }; p.mark(at, "\u{e000}ink:${source}|${letters}", Type { size: at.h * 0.5, ink, face: PICTURE_FACE }) }
 pub fn Paper.path<Msg>(mut p: Paper<Msg>, at: Spot, width: f32, dash: str, path: str, ink: u32) { if p.is_loading { return }; p.mark(at, "\u{e001}${width}|${dash}|${path}", Type { ink }) }
 pub fn Paper.icon<Msg>(mut p: Paper<Msg>, at: Spot, path: str, ink: u32) { if p.is_loading { return }; p.mark(at, "\u{e002}${path}", Type { ink }) }
 
@@ -223,9 +227,10 @@ priv fn Paper.show_layer<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typ
                         })
                     }
                     for w in one.words {
-                        if !p.has_host_marks && mark_kind(w.text) > 0u8 { paint_mark(mut v, t, one.at, w); continue }
+                        let host = p.has_host_marks || (p.has_host_pictures && w.look.face == PICTURE_FACE)
+                        if !host && mark_kind(w.text) > 0u8 { paint_mark(mut v, t, one.at, w); continue }
                         // The kit's own text wraps in a box much taller than one line, so it gets a line's height in the middle.
-                        let line = if p.has_host_marks { w.at.h } else { std.f32.min(w.at.h, w.look.size * 1.5) }
+                        let line = if host { w.at.h } else { std.f32.min(w.at.h, w.look.size * 1.5) }
                         let _ = v.paint_text(w.text, ui.PaintText {
                             at: ui.Rect.new(w.at.x - one.at.x, w.at.y - one.at.y + (w.at.h - line) / 2.0, w.at.w, line), color: t.color(w.look.ink, 1.0), font: ui.Font.aligned(w.look.size, w.look.face, w.look.align),
                         })
