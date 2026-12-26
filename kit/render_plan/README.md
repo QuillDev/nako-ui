@@ -12,6 +12,6 @@ Pure, zero-FFI ordered, device-independent render pass graph and external textur
 ## Check & test
 
 ```sh
-blood check pkg/ui/render_plan/
-blood test pkg/ui/render_plan/
+blood check kit/render_plan/
+blood test kit/render_plan/
 ```

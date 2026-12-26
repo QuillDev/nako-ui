@@ -12,6 +12,6 @@ Pure, zero-FFI versioned state-record codec (`BUI1` framing) and resident motion
 ## Check & test
 
 ```sh
-blood check pkg/ui/handoff/
-blood test pkg/ui/handoff/
+blood check kit/handoff/
+blood test kit/handoff/
 ```

@@ -11,6 +11,6 @@
 ## Tests
 
 ```sh
-blood check pkg/abi/
-blood test pkg/abi/
+blood check kit/abi/
+blood test kit/abi/
 ```

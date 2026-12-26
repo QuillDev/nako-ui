@@ -12,6 +12,6 @@ Pure, zero-FFI committed UTF-8 document shared by independent editor sessions (`
 ## Check & test
 
 ```sh
-blood check pkg/ui/doc/
-blood test pkg/ui/doc/
+blood check kit/doc/
+blood test kit/doc/
 ```
