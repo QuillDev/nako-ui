@@ -1,0 +1,30 @@
+namespace nako.ui
+
+test "a typed color accepts either hex spelling, not partial digits or alpha" {
+    let c = ColorPicker.new(0xff0000)
+    c.write(" #a3B ")
+    assert c.rgb() == .Some(0xaa33bbu32)
+    c.write("019Afe")
+    assert c.rgb() == .Some(0x019afeu32)
+    for invalid in ["#1", "#12345", "abcdef00", "#ZZZ"] {
+        c.write(invalid)
+        assert c.rgb().is_none()
+    }
+}
+
+test "a hue picked on black is there when the shade brightens, and lifting stops the drag" {
+    let c = ColorPicker.new(0x000000)
+    let paper = Paper<u64> {}
+    let area = spot(10.0, 20.0, 301.0, 184.0)
+    paper.open(area)
+    paper.color_picker(area, "sample", mut c)
+    assert c.down(110.0, 140.0)
+    c.up()
+    assert c.rgb() == .Some(0u32)
+    assert c.down(310.0, 20.0)
+    assert c.rgb() == .Some(0x00ff00u32)
+    let _ = c.move_to(160.0, 20.0)
+    c.up()
+    let _ = c.move_to(10.0, 119.0)
+    assert c.rgb() == .Some(0x80ff80u32)
+}

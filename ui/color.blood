@@ -1,0 +1,173 @@
+/// An opaque sRGB picker. Drag in the shade field or along the hue strip, or type a hex value.
+namespace nako.ui
+
+pub fn color_hex(rgb: u32) -> str { "#${std.enc.hex_str_in(ui.rgb_bytes(rgb), .Upper)}" }
+
+/// Allow the short CSS spelling too, with or without a leading #.
+pub fn parse_color(text: str) -> Option<u32> {
+    let word = text.trim()
+    let start = if word.starts_with("#") { 1u64 } else { 0u64 }
+    let n = word.len() - start
+    if n != 3 && n != 6 { return .None }
+    let rgb = 0u32
+    for i in start..word.len() {
+        let digit = std.enc.hex_nibble(word.byte(i))?.to_u32()
+        rgb = if n == 3 { (rgb << 8) | (digit * 17) } else { (rgb << 4) | digit }
+    }
+    .Some(rgb)
+}
+
+// A turn is six equal runs from red to yellow, green, cyan, blue, magenta and back to red.
+priv fn hue_rgb(hue: f32, saturation: f32, value: f32) -> u32 {
+    let peak = value * 255.0
+    let base = peak * (1.0 - saturation)
+    let rise = std.f32.abs(hue - 2.0 * std.f32.floor(hue * 0.5) - 1.0)
+    let mid = std.f32.round(peak - (peak - base) * rise).to_u32()
+    let hi = std.f32.round(peak).to_u32()
+    let lo = std.f32.round(base).to_u32()
+    let (r, g, b) = match hue.to_u64() {
+        0 => (hi, mid, lo), 1 => (mid, hi, lo), 2 => (lo, hi, mid),
+        3 => (lo, mid, hi), 4 => (mid, lo, hi), _ => (hi, lo, mid)
+    }
+    (r << 16) | (g << 8) | b
+}
+
+@derive(Copy, Eq)
+priv enum ColorDrag { None, Shade, Hue }
+
+pub struct ColorPicker {
+    hue: f32 = 0.0
+    saturation: f32 = 0.0
+    value: f32 = 0.0
+    text: str = "#000000"
+    field: Spot = Spot {}
+    strip: Spot = Spot {}
+    drag: ColorDrag = .None
+}
+
+pub fn ColorPicker.new(rgb: u32) -> ColorPicker {
+    let bytes = ui.rgb_bytes(rgb)
+    let (red, green, blue) = (bytes[0].to_f32(), bytes[1].to_f32(), bytes[2].to_f32())
+    let peak = std.f32.max(red, std.f32.max(green, blue))
+    let range = peak - std.f32.min(red, std.f32.min(green, blue))
+    let hue = if range == 0.0 { 0.0f32 } else if peak == red { (green - blue) / range }
+        else if peak == green { 2.0 + (blue - red) / range } else { 4.0 + (red - green) / range }
+    ColorPicker { text: color_hex(rgb), hue: if hue < 0.0 { hue + 6.0 } else { hue }, saturation: if peak > 0.0 { range / peak } else { 0.0 }, value: peak / 255.0 }
+}
+
+/// An unfinished edit has no value to commit. Keep the last good shade on screen.
+pub fn ColorPicker.rgb(c: ColorPicker) -> Option<u32> { parse_color(c.text) }
+
+pub fn ColorPicker.write(mut c: ColorPicker, text: str) {
+    c.text = text.clone()
+    if c.rgb() is .Some(rgb) {
+        let next = ColorPicker.new(rgb)
+        if next.saturation > 0.0 { c.hue = next.hue }
+        c.saturation = next.saturation
+        c.value = next.value
+    }
+}
+
+pub fn ColorPicker.down(mut c: ColorPicker, x: f32, y: f32) -> bool {
+    c.drag = if c.field.has(x, y) { .Shade } else if c.strip.has(x, y) { .Hue } else { .None }
+    c.move_to(x, y)
+}
+
+priv fn fraction_at(d: f32, span: f32) -> f32 { std.f32.clamp(d / std.f32.max(1.0, span - 1.0), 0.0, 1.0) }
+
+pub fn ColorPicker.move_to(mut c: ColorPicker, x: f32, y: f32) -> bool {
+    match c.drag {
+        .None => return false
+        .Shade => {
+            c.saturation = fraction_at(x - c.field.x, c.field.w)
+            c.value = 1.0 - fraction_at(y - c.field.y, c.field.h)
+        }
+        .Hue => c.hue = 6.0 * fraction_at(x - c.strip.x, c.strip.w)
+    }
+    c.text = color_hex(hue_rgb(c.hue, c.saturation, c.value))
+    true
+}
+
+pub fn ColorPicker.up(mut c: ColorPicker) { c.drag = .None }
+
+/// Preview a color using the current control skin.
+pub fn Paper.swatch<Msg>(mut p: Paper<Msg>, at: Spot, rgb: u32) {
+    if p.is_loading { p.bar(at); return }
+    if p.skin is .Some(skin) {
+        p.block(at, LINE, skin.radius)
+        p.block(at.middle(at.w - 4.0, at.h - 4.0), rgb, skin.radius)
+    } else { p.frame(at, rgb, PALE, 5.0) }
+}
+
+/// Draw a picker in a space at least 180 by 128. Pass field edits to `write`, and pointer
+/// presses, moves and releases to `down`, `move_to` and `up`. The caller decides when to apply `rgb`.
+pub fn Paper.color_picker<Msg>(mut p: Paper<Msg>, at: Spot, key: str, mut c: ColorPicker) {
+    c.field = Spot {}
+    c.strip = Spot {}
+    if p.is_loading { p.bar(at); return }
+    if at.w < 180.0 || at.h < 128.0 { return }
+    let rows = Column { at, gap: 12.0 }
+    let field = rows.next(at.h - 84.0)
+    let strip = rows.next(22.0)
+    let bottom = Row { at: rows.next(38.0) }
+    let preview = bottom.next(std.f32.min(84.0, at.w * 0.24))
+    let rgb = hue_rgb(c.hue, c.saturation, c.value)
+    p.swatch(preview, rgb)
+    p.write(bottom.next(30.0), "Hex", Type { size: 14.0, align: .Center })
+    let entry = bottom.rest()
+    p.text_field(entry, TextField { key: key.clone(), label: "Hex color", text: c.text.clone(), hint: "#RRGGBB" })
+    if c.rgb().is_none() { p.block(spot(entry.x + 12.0, entry.y + entry.h - 3.0, entry.w - 24.0, 2.0), RED, 0.0) }
+    if !p.is_still && p.holds(at) {
+        c.field = field
+        c.strip = strip
+        p.follows_pointer = true
+    }
+    // Two one-dimensional ramps instead of a rectangle for every pixel.
+    for i in 0..std.f32.ceil(field.w).to_u64() {
+        let x = i.to_f32()
+        let part = fraction_at(x, field.w)
+        p.block(spot(field.x + x, field.y, 1.0, field.h), hue_rgb(c.hue, part, 1.0), 0.0)
+        p.block(spot(strip.x + x, strip.y, 1.0, strip.h), hue_rgb(part * 6.0, 1.0, 1.0), 0.0)
+    }
+    for i in 0..std.f32.ceil(field.h).to_u64() {
+        let y = i.to_f32()
+        p.shade(spot(field.x, field.y + y, field.w, 1.0), SHADE, fraction_at(y, field.h))
+    }
+    p.outline(field, LINE, 1.0)
+    p.outline(strip, LINE, 1.0)
+    let x = field.x + std.f32.round((field.w - 1.0) * c.saturation)
+    let y = field.y + std.f32.round((field.h - 1.0) * (1.0 - c.value))
+    let radius = if p.skin is .Some(skin) { skin.radius } else { 7.0f32 }
+    p.frame(spot(x - 7.0, y - 7.0, 14.0, 14.0), 0xffffff, 0x000000, radius)
+    p.frame(spot(x - 4.0, y - 4.0, 8.0, 8.0), rgb, 0x000000, std.f32.max(0.0, radius - 3.0))
+    let thumb = strip.x + std.f32.round((strip.w - 1.0) * c.hue / 6.0)
+    p.frame(spot(thumb - 4.0, strip.y - 3.0, 8.0, strip.h + 6.0), 0xffffff, 0x000000, std.f32.min(radius, 3.0))
+    p.block(spot(thumb - 1.0, strip.y, 2.0, strip.h), 0x000000, 0.0)
+}
+
+/// A picker anchored to a field. An optional second action can save to a palette instead.
+@derive(Copy)
+pub struct ColorActions<Msg> { pub close: Msg, pub apply: Msg, pub save: Option<Msg> = .None }
+
+pub fn Paper.color_popup<Msg: std.Clone>(mut p: Paper<Msg>, window: Spot, from: Spot, key: str, mut c: ColorPicker, actions: ColorActions<Msg>) {
+    let (x, w) = popup_width(window.w, from.x, std.f32.max(308.0, from.w))
+    let h = std.f32.min(318.0, window.h - 16.0)
+    let below = from.y + from.h + 6.0
+    let y = if below + h <= window.h - 8.0 { below } else { std.f32.max(8.0, from.y - h - 6.0) }
+    let panel = spot(x, y, w, h)
+    p.cover(window, 0.0, actions.close.clone())
+    p.shadow(panel, if p.skin is .Some(skin) { skin.radius } else { 14.0f32 })
+    if p.skin.is_some() { p.plate(panel, .Normal) } else { p.frame(panel, PAPER, LINE, 14.0) }
+    // A skin may paint the panel as a picture. Keep the color ramps above it.
+    p.open(panel)
+    let i = p.regions.len() - 1
+    p.regions[i].blocks_input = true
+    let col = Column { at: panel.middle(w - 32.0, h - 32.0), gap: 12.0 }
+    p.color_picker(col.next(h - 82.0), key, mut c)
+    let buttons = Row { at: col.next(38.0) }
+    let off = c.rgb().is_none()
+    if actions.save is .Some(save) {
+        p.button(buttons.next(buttons.at.w * 0.56), Button { label: "Save to palette", is_off: off }, save.clone())
+    } else { p.button(buttons.next(buttons.at.w * 0.5), Button { label: "Cancel" }, actions.close.clone()) }
+    p.button(buttons.rest(), Button { label: "Apply", kind: .Main, is_off: off }, actions.apply.clone())
+}
