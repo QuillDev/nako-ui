@@ -4,6 +4,7 @@ Package {
     caps: []
     ffi: Ffi {
         symbols: [
+            "dlopen", "dlsym", "dlclose", "@indirect", "strnlen"
             "calloc", "free", "memcpy", "CloseHandle", "GetLastError", "GetModuleFileNameW"
             "FindResourceW", "SizeofResource", "LoadResource", "LockResource", "SetFileAttributesW", "MoveFileExW"
             "CopyFileW", "DeleteFileW", "CreateProcessW", "__acrt_iob_func", "_wfreopen", "setvbuf"
@@ -16,6 +17,7 @@ Package {
             "waveInReset", "waveInUnprepareHeader", "waveInClose", "waveOutOpen", "waveOutPrepareHeader", "waveOutWrite"
             "waveOutGetPosition", "waveOutReset", "waveOutUnprepareHeader", "waveOutClose"
         ]
+        linux: Link { libs: ["dl"] }
         windows: Link { libs: ["advapi32", "ole32", "shell32", "winmm"] }
     }
 }

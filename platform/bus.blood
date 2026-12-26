@@ -1,0 +1,172 @@
+/// Optional libdbus-1, loaded only when opening a Linux tray icon.
+namespace nako.platform
+
+/// Opaque DBusMessageIter, 72 bytes on 64-bit Linux, pointer aligned.
+@repr(C)
+struct Iter { data: [u64; 16] = [0; 16] }
+
+pub shareable extern service Bus {
+    @target(os: "linux") fn load(name: std.ffi.CStr, flags: i32) -> u64 = "dlopen";
+    @target(os: "linux") fn unload(lib: u64) -> i32 = "dlclose";
+    @target(os: "linux") fn symbol(lib: u64, name: std.ffi.CStr) -> u64 = "dlsym";
+    @target(os: "linux") fn length(text: u64, cap: u64) -> u64 = "strnlen";
+    @target(os: "linux") fn copy_out(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memcpy";
+    @target(os: "linux") fn copy_in(to: u64, @ptr from: [u8], n: u64) -> u64 = "memcpy";
+    @target(os: "linux") fn alloc(n: u64, size: u64) -> u64 = "calloc";
+    @target(os: "linux") fn free(at: u64) = "free";
+    @indirect fn connect(f: u64, kind: i32, error: u64) -> u64;
+    @indirect fn exit_on_disconnect(f: u64, bus: u64, exit: i32);
+    @indirect fn unique_name(f: u64, bus: u64) -> u64;
+    @indirect fn subscribe(f: u64, bus: u64, rule: std.ffi.CStr, error: u64);
+    @indirect fn poll(f: u64, bus: u64, ms: i32) -> i32;
+    @indirect fn pop(f: u64, bus: u64) -> u64;
+    @indirect fn send(f: u64, bus: u64, m: u64, serial: u64) -> i32;
+    @indirect fn flush(f: u64, bus: u64);
+    @indirect fn close(f: u64, bus: u64);
+    @indirect fn release(f: u64, bus: u64);
+    @indirect fn call(f: u64, dest: std.ffi.CStr, path: std.ffi.CStr, interface: std.ffi.CStr, method: std.ffi.CStr) -> u64;
+    @indirect fn reply(f: u64, m: u64) -> u64;
+    @indirect fn error(f: u64, m: u64, name: std.ffi.CStr, text: std.ffi.CStr) -> u64;
+    @indirect fn drop_message(f: u64, m: u64);
+    @indirect fn kind(f: u64, m: u64) -> i32;
+    @indirect fn no_reply(f: u64, m: u64) -> i32;
+    @indirect fn quiet(f: u64, m: u64, quiet: i32);
+    @indirect fn method(f: u64, m: u64, interface: std.ffi.CStr, method: std.ffi.CStr) -> i32;
+    @indirect fn signal(f: u64, m: u64, interface: std.ffi.CStr, signal: std.ffi.CStr) -> i32;
+    @indirect fn path(f: u64, m: u64) -> u64;
+    @indirect fn read(f: u64, m: u64, mut it: Iter) -> i32;
+    @indirect fn write(f: u64, m: u64, mut it: Iter);
+    @indirect fn type_of(f: u64, mut it: Iter) -> i32;
+    @indirect fn get(f: u64, mut it: Iter, @ptr mut out: [u64]);
+    @indirect fn get_int(f: u64, mut it: Iter, @ptr mut out: [i32]);
+    @indirect fn next(f: u64, mut it: Iter) -> i32;
+    @indirect fn recurse(f: u64, mut it: Iter, mut child: Iter);
+    @indirect fn put(f: u64, mut it: Iter, kind: i32, @ptr data: [u64]) -> i32;
+    @indirect fn put_int(f: u64, mut it: Iter, kind: i32, @ptr data: [i32]) -> i32;
+    @indirect fn array(f: u64, mut it: Iter, kind: i32, @ptr data: [u64], count: i32) -> i32;
+    @indirect fn begin(f: u64, mut it: Iter, kind: i32, signature: u64, mut child: Iter) -> i32;
+    @indirect fn end(f: u64, mut it: Iter, mut child: Iter) -> i32;
+}
+
+struct Dbus {
+    connect: u64
+    exit_on_disconnect: u64
+    unique_name: u64
+    subscribe: u64
+    poll: u64
+    pop: u64
+    send: u64
+    flush: u64
+    close: u64
+    release: u64
+    call: u64
+    reply: u64
+    error: u64
+    drop_message: u64
+    kind: u64
+    no_reply: u64
+    quiet: u64
+    method: u64
+    signal: u64
+    path: u64
+    read: u64
+    write: u64
+    type_of: u64
+    get: u64
+    next: u64
+    recurse: u64
+    put: u64
+    array: u64
+    begin: u64
+    end: u64
+}
+
+@derive(Copy)
+pub struct MissingBus {}
+
+priv fn required(lib: u64, name: std.ffi.CStr) -> u64 needs { Bus } fails { MissingBus } {
+    let at = Bus.symbol(lib, name)
+    if at == 0 { fail MissingBus {} }
+    at
+}
+
+fn Dbus.resolve(lib: u64) -> Dbus needs { Bus } fails { MissingBus } {
+    Dbus {
+        connect: required(lib, c"dbus_bus_get_private")?
+        exit_on_disconnect: required(lib, c"dbus_connection_set_exit_on_disconnect")?
+        unique_name: required(lib, c"dbus_bus_get_unique_name")?
+        subscribe: required(lib, c"dbus_bus_add_match")?
+        poll: required(lib, c"dbus_connection_read_write")?
+        pop: required(lib, c"dbus_connection_pop_message")?
+        send: required(lib, c"dbus_connection_send")?
+        flush: required(lib, c"dbus_connection_flush")?
+        close: required(lib, c"dbus_connection_close")?
+        release: required(lib, c"dbus_connection_unref")?
+        call: required(lib, c"dbus_message_new_method_call")?
+        reply: required(lib, c"dbus_message_new_method_return")?
+        error: required(lib, c"dbus_message_new_error")?
+        drop_message: required(lib, c"dbus_message_unref")?
+        kind: required(lib, c"dbus_message_get_type")?
+        no_reply: required(lib, c"dbus_message_get_no_reply")?
+        quiet: required(lib, c"dbus_message_set_no_reply")?
+        method: required(lib, c"dbus_message_is_method_call")?
+        signal: required(lib, c"dbus_message_is_signal")?
+        path: required(lib, c"dbus_message_get_path")?
+        read: required(lib, c"dbus_message_iter_init")?
+        write: required(lib, c"dbus_message_iter_init_append")?
+        type_of: required(lib, c"dbus_message_iter_get_arg_type")?
+        get: required(lib, c"dbus_message_iter_get_basic")?
+        next: required(lib, c"dbus_message_iter_next")?
+        recurse: required(lib, c"dbus_message_iter_recurse")?
+        put: required(lib, c"dbus_message_iter_append_basic")?
+        array: required(lib, c"dbus_message_iter_append_fixed_array")?
+        begin: required(lib, c"dbus_message_iter_open_container")?
+        end: required(lib, c"dbus_message_iter_close_container")?
+    }
+}
+
+fn bus_text(at: u64, cap: u64) -> Option<str> needs { Bus } {
+    if at == 0 { return .None }
+    let n = Bus.length(at, cap)
+    if n == cap { return .None }
+    if n == 0 { return .Some("") }
+    let bytes: Vec<u8> = Vec.filled(n, 0)
+    let _ = Bus.copy_out(mut bytes, at, n)
+    (try std.text.from_utf8(bytes)).ok()
+}
+
+fn Iter.string(mut it: Iter, d: Dbus) -> Option<str> needs { Bus, std.Unsafe } {
+    if Bus.type_of(d.type_of, mut it) != 115 { return .None }
+    let value: [u64; 1] = [0]
+    Bus.get(d.get, mut it, mut value)
+    let _ = Bus.next(d.next, mut it)
+    bus_text(value[0], 4096)
+}
+
+fn Iter.integer(mut it: Iter, d: Dbus) -> Option<i32> needs { Bus, std.Unsafe } {
+    if Bus.type_of(d.type_of, mut it) != 105 { return .None }
+    let value: [i32; 1] = [0]
+    Bus.get_int(d.get, mut it, mut value)
+    let _ = Bus.next(d.next, mut it)
+    .Some(value[0])
+}
+
+fn Iter.put(mut it: Iter, d: Dbus, value: str, kind: i32 = 115) needs { Bus, std.Unsafe } {
+    provide { std.mem.Arena } {
+        let .Ok(text) = try std.ffi.CStr.from_str(value) else { return }
+        let _ = Bus.put(d.put, mut it, kind, [text.as_ptr()])
+    }
+}
+
+fn Iter.number(mut it: Iter, d: Dbus, n: i32, kind: i32 = 105) needs { Bus, std.Unsafe } {
+    let _ = Bus.put_int(d.put, mut it, kind, [n])
+}
+
+fn Iter.begin(mut it: Iter, d: Dbus, kind: i32, signature: u64 = 0) -> Iter needs { Bus, std.Unsafe } {
+    let child = Iter {}
+    let _ = Bus.begin(d.begin, mut it, kind, signature, mut child)
+    child
+}
+fn Iter.end(mut it: Iter, d: Dbus, mut child: Iter) needs { Bus, std.Unsafe } {
+    let _ = Bus.end(d.end, mut it, mut child)
+}

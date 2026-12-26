@@ -62,7 +62,7 @@ Components for Blood apps, black and white, drawn by the app itself. The same co
 - `ui`: the components: buttons, segments, navs, fields, dropdown, searchable list, data grid, line charts, detail card, modals, confirmations, form rows, color swatches, switches, badges, toasts, pan and zoom, drawer, sidebar, tooltip, scrolling, rows and columns. Each can draw itself while it loads.
 - `web`: the browser host: keys, clipboard, touch, links and downloads
 - `desktop`: native text measurement, plus the Windows file picker, clipboard, alerts and theme
-- `platform`: standalone Windows audio, files, links, resources and process operations
+- `platform`: the Linux system tray and standalone Windows audio, files, links, resources and process operations
 - `gallery`: every component with made-up data, shared by `gallery-web`, `gallery-native` and the kit runner in `gallery-desktop`
 - `renderer`: [nako-renderer](https://github.com/QuillDev/nako-renderer), the native renderer for both desktop examples
 - `example`: a small browser app that splits a bill
@@ -86,6 +86,8 @@ For native apps, pin this repository as a submodule and run `git submodule updat
 For Windows dialogs and clipboard access, include `nako-ui/desktop`, depend on `nako.desktop` with `allow_ffi: true` and provide `nako.desktop.Dialogs`.
 
 For Windows services without a UI, include just `nako-ui/platform` and depend on `nako.platform` with `allow_ffi: true`. Provide `nako.platform.Win` at the root. For audio, add `nako.platform.Sound.Live` to the same `provide` so workers share one microphone and playback queue.
+
+For a Linux tray icon, use the same standalone package. From a local FFI-enabled entry point, `provide { std.Unsafe } { provide { nako.platform.Bus } { ... } }`. Pass `Tray.open` a `TrayMenu`, square ARGB bytes and the side length. Call `wait` for icon and row presses, then `close` on the same worker. The system's `libdbus-1.so.3` is loaded at runtime. No tray library or session bus means `MissingBus`.
 
 The kit keeps its window and input APIs. Each window submits its marks, images and shaped text together. Linux uses HarfBuzz and FreeType with Vulkan on X11 or Wayland, macOS uses CoreText with Metal, and Windows uses the renderer’s Win32 host. The Mac host draws emoji and file icons as shaded masks and accepts external pixel uploads, not raw texture handles. Use headless windows for pixel readback. Android uses the same text code with Vulkan, or the CPU without a working driver. Include `android-host`, `renderer/{android,android_vulkan,host,paint,presenter,recovery,vulkan}` and the kit in the workspace. Depend on `android_host` with `allow_ffi: true`, and link `android`, `dl` and the activity bridge. The bridge builds `kit/ui/android/shell_android.c` and `kit/ui/linux/text_linux.c` and exports `blood_ui_*` and `nako_android_*`.
 
