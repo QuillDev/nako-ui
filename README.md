@@ -71,7 +71,7 @@ For desktop and mobile apps start with [Nako Native](https://github.com/QuillDev
 
 `nako.ui` includes retained controls for `ui.View` alongside `Paper`: actions, icon buttons, menu items, popups, sliders, scroll bars, title bars and resize grips. `file_paths` reads a dropped file list. See `gallery/controls.blood` for the same controls in a browser and a native window.
 
-Built with Blood 0.0.23. For a browser app, put this in `package.blood` with a full commit hash, then run `blood pkg lock`:
+Built with Blood 0.0.24. For a browser app, put this in `package.blood` with a full commit hash, then run `blood pkg lock`:
 
 ```blood
 deps: [
@@ -101,7 +101,7 @@ paper.button(row.next(110.0), nako.ui.Button { label: "Save", kind: .Main }, Msg
 
 ## Work on it
 
-From the repository root with Blood 0.0.23:
+From the repository root with Blood 0.0.24:
 
 ```sh
 scripts/check.sh
