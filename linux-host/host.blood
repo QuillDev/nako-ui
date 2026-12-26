@@ -3,7 +3,7 @@
 namespace linux_host
 
 linear struct Window {
-    target: vulkan.Target
+    target: gfx.Target
     display: presenter.Presenter
     offscreen: gfx.Resources
     surface: paint.Surface
@@ -14,8 +14,8 @@ linear struct Window {
 @target(os: "linux")
 @export("nako_linux_open")
 pub fn open(kind: u32, connection: u64, window: u64) -> u64 {
-    let target: vulkan.Target = match kind {
-        0 => .Offscreen
+    let target: gfx.Target = match kind {
+        0 => .Memory
         1 => .Wayland { display: connection, surface: window }
         2 => .Xcb { connection, window: window.to_u32() }
         _ => return 0
@@ -26,7 +26,7 @@ pub fn open(kind: u32, connection: u64, window: u64) -> u64 {
             .Ok(at) => at
             .Err(win) => {
                 let Window { display, .. } = win
-                provide { vulkan.Driver } { presenter.Presenter.close(move display) }
+                provide { vulkan.Driver, vulkan.Renderer } { presenter.Presenter.close(move display) }
                 0
             }
         }
@@ -36,14 +36,14 @@ pub fn open(kind: u32, connection: u64, window: u64) -> u64 {
 @target(os: "linux")
 @export("nako_linux_close")
 pub fn close(handle: u64) {
-    provide { std.Unsafe } { provide { vulkan.Driver } {
+    provide { std.Unsafe } { provide { vulkan.Driver, vulkan.Renderer } {
         let Window { display, .. } = std.hot.box_into_inner<Window>(handle)
         presenter.Presenter.close(move display)
     } }
 }
 
 priv fn Window.put(mut win: Window, slot: u64, move picture: paint.Bitmap) -> bool {
-    if win.target is .Offscreen { win.offscreen.upload(slot, move picture) } else { win.display.upload(slot, move picture) }
+    if win.target is .Memory { win.offscreen.upload(slot, move picture) } else { win.display.upload(slot, move picture) }
 }
 
 @target(os: "linux")
@@ -54,7 +54,7 @@ pub fn upload(handle: u64, id: u64, pixels: [u8], width: u64, height: u64) -> u3
         let win = std.hot.box_take<Window>(handle)
         defer std.hot.box_put<Window>(handle, move win)
         if pixels.is_empty() && width == 0 && height == 0 && id != 0 {
-            let _ = if win.target is .Offscreen { win.offscreen.forget(id - 1) } else { win.display.forget(id - 1) }
+            let _ = if win.target is .Memory { win.offscreen.forget(id - 1) } else { win.display.forget(id - 1) }
             win.used[id - 1] = false
             return 1
         }
@@ -84,7 +84,7 @@ priv fn Window.sheets(mut win: Window, font: u64) -> bool needs { Text } {
     if !Text.dirty(font, mut lo, mut hi) { return true }
     let mask: Vec<u8> = Vec.zeroed_u8(2048 * 2048)
     let _ = Text.copy(mut mask.view_of_mut(), Text.atlas(font), 2048 * 2048)
-    if win.target is .Offscreen { win.offscreen.atlas(move mask) } else { win.display.atlas(move mask) }
+    if win.target is .Memory { win.offscreen.atlas(move mask) } else { win.display.atlas(move mask) }
 }
 
 // A malformed kit index must not acquire a valid target when shaping appends
@@ -109,7 +109,7 @@ pub fn show(handle: u64, font: u64, w: u32, h: u32, scale: f32, effective: f32, 
     if clips.len() > gfx.MOST_CLIPS || images.len() > gfx.MOST_IMAGES { return 0 }
     let width = std.f32.round(w.to_f32() * scale).to_u32()
     let height = std.f32.round(h.to_f32() * scale).to_u32()
-    provide { std.Unsafe } { provide { Text, vulkan.Driver } {
+    provide { std.Unsafe } { provide { Text, vulkan.Driver, vulkan.Renderer } {
         let win = std.hot.box_take<Window>(handle)
         defer std.hot.box_put<Window>(handle, move win)
         win.sheet.prepare(font, scale, effective, light != 0, icons, runs, text, images, clips)
@@ -121,7 +121,7 @@ pub fn show(handle: u64, font: u64, w: u32, h: u32, scale: f32, effective: f32, 
             win.sheet.images, if bad_strokes { k.view_of() } else { strokes },
             win.sheet.clips[0..win.sheet.count.to_u64()], win.sheet.glyphs[0..win.sheet.n], win.sheet.keys[0..win.sheet.n]) ?? return 0
         if !win.sheets(font) { return 0 }
-        let off = win.target is .Offscreen
+        let off = win.target is .Memory
         if off {
             if !win.offscreen.draw(frame, mut win.surface, width, height) { return 0 }
         } else {
@@ -145,7 +145,7 @@ pub fn has_vulkan() -> u32 {
 @target(os: "linux")
 @export("nako_linux_prefer_cpu")
 pub fn prefer_cpu(handle: u64, on: u32) {
-    provide { std.Unsafe } { provide { vulkan.Driver } {
+    provide { std.Unsafe } { provide { vulkan.Driver, vulkan.Renderer } {
         let win = std.hot.box_take<Window>(handle)
         defer std.hot.box_put<Window>(handle, move win)
         win.display.prefer_cpu(on != 0)
