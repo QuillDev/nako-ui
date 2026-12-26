@@ -3,6 +3,7 @@ Package {
     name: "android_host"
     ffi: Ffi { symbols: ["blood_ui_*", "nako_android_*"] }
     deps: [
+        Dep { name: "gfx" }
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "host", allow_ffi: true }
         Dep { name: "paint" }

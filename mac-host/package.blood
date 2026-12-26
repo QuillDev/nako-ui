@@ -2,13 +2,12 @@
 Package {
     name: "mac_host"
     deps: [
+        Dep { name: "gfx" }
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "host", allow_ffi: true }
         Dep { name: "metal", allow_ffi: true }
         Dep { name: "metal_frame", allow_ffi: true }
-        Dep { name: "vulkan", allow_ffi: true }
         Dep { name: "paint" }
-        Dep { name: "presenter", allow_ffi: true }
     ]
     ffi: Ffi {
         symbols: ["mac_frame_*"]

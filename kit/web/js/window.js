@@ -37,9 +37,15 @@ function toBasisU64(basis, fallback) {
 // The control names, ordering, values and clipped positions all come from Blood.
 // Every plane buffer grows lazily on demand via `blood_alloc` / `blood_free` so no
 // fixed item cap exists and unused planes allocate nothing.
-export async function openWindow(bytes, width, height, reduced) {
-  const { module, instance: { exports: e } } = await WebAssembly.instantiate(bytes, {})
-  if (WebAssembly.Module.imports(module).length) throw Error('Unexpected imports')
+// `imports` holds the functions the app's own packages call, such as a renderer's.
+export async function openWindow(bytes, width, height, reduced, imports = {}) {
+  const module = await WebAssembly.compile(bytes), env = { ...imports }
+  for (const one of WebAssembly.Module.imports(module)) {
+    // A package that has imports lets the kit's native window calls through too. Nothing reaches them in a browser.
+    if (one.module === 'env' && one.name.startsWith('blood_ui_')) env[one.name] ??= () => { throw Error(`${one.name} needs a native window`) }
+    if (one.module !== 'env' || !Object.hasOwn(env, one.name)) throw Error(`Unexpected import ${one.name}`)
+  }
+  const { exports: e } = await WebAssembly.instantiate(module, { env })
   let dead = false
   let lastFocus = 0n
   let lastFocusRev = 0n

@@ -47,7 +47,7 @@ fn text_clip(fb: ui.engine.FrameBuffers, r: ui.engine.TextRun, area: ui.Rect) ->
     .Some(paint.Clip { rect: std.simd.f32x4.from_array([box.x, box.y, box.w, box.h]), radii: std.simd.f32x4.from_array(corners) })
 }
 
-fn letters(mut frame: vulkan.Frame, fb: ui.engine.FrameBuffers, r: ui.engine.TextRun, bytes: [u8], scale: f32, sizes: ui.TextSizes) -> bool {
+fn letters(mut frame: gfx.Frame, fb: ui.engine.FrameBuffers, r: ui.engine.TextRun, bytes: [u8], scale: f32, sizes: ui.TextSizes) -> bool {
     let v = std.simd.f32x4.to_array(r.rect)
     let shift = std.simd.f32x2.to_array(r.shift)
     let area = ui.Rect.new(v[0] + shift[0], v[1] + shift[1], v[2], v[3])

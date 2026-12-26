@@ -24,7 +24,7 @@ fn snap(rect: simd<f32, 4>, scale: f32) -> simd<f32, 4> {
 
 // Within each band the kit draws fills, triangles, strokes, then letters. Keep
 // declaration order within each kind and put overlay bands above all base bands.
-fn render(mut frame: vulkan.Frame, fb: ui.engine.FrameBuffers, bytes: [u8], scale: f32, sizes: ui.TextSizes) -> bool {
+fn render(mut frame: gfx.Frame, fb: ui.engine.FrameBuffers, bytes: [u8], scale: f32, sizes: ui.TextSizes) -> bool {
     let order: Vec<(u32, u64, u64)> = []
     for i in 0..fb.quads.len() { order.push((band(fb.quads[i].flags), 0, i)) }
     for i in 0..fb.tris.len() { order.push((band(std.simd.u32x4.to_array(fb.tris[i].meta)[1]), 1, i)) }

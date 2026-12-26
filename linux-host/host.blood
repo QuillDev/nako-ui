@@ -5,7 +5,7 @@ namespace linux_host
 linear struct Window {
     target: vulkan.Target
     display: presenter.Presenter
-    offscreen: presenter.Resources
+    offscreen: gfx.Resources
     surface: paint.Surface
 }
 
@@ -19,7 +19,7 @@ pub fn open(kind: u32, connection: u64, window: u64) -> u64 {
         _ => return 0
     }
     provide { std.Unsafe } {
-        let box = std.hot.try_box_new<Window>(Window { target, display: presenter.Presenter.new(), offscreen: presenter.Resources.new(), surface: paint.Surface.new() })
+        let box = std.hot.try_box_new<Window>(Window { target, display: presenter.Presenter.new(), offscreen: gfx.Resources.new(), surface: paint.Surface.new() })
         match box {
             .Ok(at) => at
             .Err(win) => {
@@ -61,7 +61,7 @@ pub fn upload(handle: u64, slot: u64, pixels: [u8], width: u64, height: u64) -> 
 @export("nako_linux_show")
 pub fn show(handle: u64, w: u32, h: u32, scale: f32, side: f32,
     quads: [ui.engine.QuadInst], tris: [ui.engine.TriInst], images: [ui.engine.ImageInst], strokes: [ui.engine.StrokeInst],
-    clips: [ui.engine.ClipRect], glyphs: [vulkan.GlyphInst], keys: [u32], atlas: [u8], mut pixels: [u32]) -> u32 {
+    clips: [ui.engine.ClipRect], glyphs: [gfx.GlyphInst], keys: [u32], atlas: [u8], mut pixels: [u32]) -> u32 {
     let frame = host.kit_frame(w, h, scale, side, quads, tris, images, strokes, clips, glyphs, keys) ?? return 0
     let width = std.f32.round(w.to_f32() * scale).to_u32()
     let height = std.f32.round(h.to_f32() * scale).to_u32()

@@ -58,7 +58,7 @@ fn run(check: bool) -> u8 needs { desktop.Host, std.Unsafe, std.sys.Fs, std.sys.
         }
         if event is .Some((e, mods)) { dispatch(mut scene, mut app, win, e, mods, scale) }
         update(mut scene, mut app, mut shell)
-        let frame = vulkan.Frame.new(width.to_u32(), height.to_u32(), scale)
+        let frame = gfx.Frame.new(width.to_u32(), height.to_u32(), scale)
         let fb = shell.core.fb
         let bytes = if fb.text.is_empty() { scene.slab.v.decl.bytes.view_of() } else { fb.text.view_of() }
         if !render(mut frame, fb, bytes, scale, app.g.text) { return 3 }
