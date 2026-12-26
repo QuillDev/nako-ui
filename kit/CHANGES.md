@@ -38,3 +38,4 @@ The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0
 - `web/js/window.js` can hand the module functions its packages import, such as a renderer's.
 - Updated `kit/` README and `AGENTS.md` package paths from upstream `pkg/` to `kit/`.
 - `ui/linux/`: `Window.register_hotkey` and `unregister_hotkey` work on X11. The key is an X11 keycode, and registering fails when another app holds the combination. Wayland still refuses.
+- `ui/linux/wayland_linux.c`: hiding a window drops its `xdg_toplevel` and showing it makes a new one, since Hyprland never configures one that was unmapped.
