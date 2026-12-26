@@ -5,6 +5,8 @@
 // No native code owns a Blood pointer. The handle names a thread-local box.
 uint64_t mac_frame_open(uint64_t layer);
 void mac_frame_close(uint64_t handle);
+void mac_frame_prefer_cpu(uint64_t handle, uint32_t on);
+uint64_t mac_frame_renderer(uint64_t handle);
 uint64_t mac_frame_image(uint64_t handle, uint64_t id, const uint8_t *rgba, uint64_t len,
                          uint64_t width, uint64_t height, uint64_t stride, uint32_t bgra);
 void mac_frame_forget(uint64_t handle, uint64_t id);

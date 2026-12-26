@@ -13,6 +13,15 @@ uint64_t blood_ui_capabilities(void) {
     return UI_CAP_MAC_ALL & ~(UI_CAP_SHADER_RELOAD | UI_CAP_LAYER_OVERLAY);
 }
 
+static _Atomic bool prefer_cpu;
+// A window can't open here without Metal.
+uint64_t blood_ui_renderers(void) { return UI_RENDER_METAL | UI_RENDER_CPU; }
+uint64_t blood_ui_renderer(uint64_t host) {
+    BORROW_SHELL(s, host);
+    return s && s->metal && !s->headless ? mac_frame_renderer(s->metal->handle) : 0;
+}
+uint64_t blood_ui_set_renderer(uint64_t kind) { prefer_cpu = kind == UI_RENDER_CPU; return 1; }
+
 // Drag state belongs to the receiving view, not the whole application.
 @interface WindowInput : NSObject
 @property BOOL bare, over;
@@ -188,6 +197,7 @@ uint64_t ui_metal_render_frame(UiMetal *m, const QuadInst *q, uint32_t nq, const
     @autoreleasepool {
         uint64_t start = mac_mono_ns();
         begin_text(m->book, m->scale);
+        mac_frame_prefer_cpu(m->handle, prefer_cpu);
         if (!mac_frame_present(m->handle, m, m->w, m->h, m->scale, side, q, nq, t, nt, icons, ni,
                 text, nr, bytes, len, strokes, ns, images, np, clips, nc)) return 0;
         return MAX(1, (mac_mono_ns() - start) / 1000);

@@ -152,6 +152,9 @@ extern uint64_t blood_ui_display_at_pointer(uint64_t host, DisplayMetrics *out_p
 extern uint64_t blood_ui_window_display(uint64_t host, DisplayMetrics *out_ptr, uint64_t out_len);
 extern uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli);
 extern float blood_ui_ui_scale(uint64_t host);
+extern uint64_t blood_ui_renderers(void);
+extern uint64_t blood_ui_renderer(uint64_t host);
+extern uint64_t blood_ui_set_renderer(uint64_t kind);
 extern uint64_t blood_ui_register_hotkey(uint64_t host, uint64_t id, uint64_t key_code, uint64_t mods);
 extern uint64_t blood_ui_unregister_hotkey(uint64_t host, uint64_t id);
 extern uint64_t blood_ui_set_glass(uint64_t host, const GlassKnobs *knobs_ptr, uint64_t knobs_len);

@@ -17,18 +17,24 @@
 #endif
 
 // A library using only kit layout or measurement can link without linux_host.
-// The four callbacks are one unit: never create a window with a partial host.
+// The callbacks are one unit: never create a window with a partial host.
 #pragma weak nako_linux_open
 #pragma weak nako_linux_close
 #pragma weak nako_linux_image
 #pragma weak nako_linux_show
+#pragma weak nako_linux_vulkan
+#pragma weak nako_linux_prefer_cpu
 extern uint64_t nako_linux_open(uint32_t kind, uint64_t display, uint64_t window);
 extern void nako_linux_close(uint64_t handle);
+extern uint32_t nako_linux_vulkan(void);
+extern void nako_linux_prefer_cpu(uint64_t handle, uint32_t on);
 extern uint32_t nako_linux_image(uint64_t handle, uint64_t slot, const uint8_t *, uint64_t, uint64_t w, uint64_t h);
 extern uint32_t nako_linux_show(uint64_t handle, uint32_t w, uint32_t h, float scale, float side,
     const QuadInst *, uint64_t, const TriInst *, uint64_t, const ImageInst *, uint64_t,
     const StrokeInst *, uint64_t, const ClipRect *, uint64_t, const GlyphInst *, uint64_t,
     const uint32_t *, uint64_t, const uint8_t *, uint64_t, uint32_t *, uint64_t);
+
+static _Atomic bool prefer_cpu;
 
 enum { GLYPHS = 32768, PICTURES = 256, IMAGES = 1024 };
 struct UiGpu {
@@ -46,7 +52,7 @@ struct UiGpu {
 };
 
 UiGpu *ui_gpu_create(const UiSurface *surface, uint32_t w, uint32_t h, float scale) {
-    if (!nako_linux_open || !nako_linux_close || !nako_linux_image || !nako_linux_show) return NULL;
+    if (!nako_linux_open || !nako_linux_close || !nako_linux_image || !nako_linux_show || !nako_linux_prefer_cpu) return NULL;
     UiGpu *g = calloc(1, sizeof(*g));
     if (!g) return NULL;
     if (surface) g->surface = *surface;
@@ -191,6 +197,7 @@ uint64_t ui_gpu_render_scene(UiGpu *g, const TriInst *tris, uint32_t tn, const Q
         if (!nako_linux_image(g->handle, PICTURES, ui_text_colors(g->text), 4ull*UI_COLORS_DIM*UI_COLORS_DIM, UI_COLORS_DIM, UI_COLORS_DIM)) return 0;
     }
     bool dirty = ui_text_take_dirty(g->text, &lo, &hi);
+    nako_linux_prefer_cpu(g->handle, prefer_cpu);
     uint32_t result = nako_linux_show(g->handle, g->w, g->h, g->scale, side, quads, qn, tris, tn,
         g->images, in, strokes, sn, g->clips, cn, g->glyphs, count, g->keys, count,
         dirty ? ui_text_atlas(g->text) : NULL, dirty ? UI_ATLAS_DIM*UI_ATLAS_DIM : 0, g->pixels, g->pw*g->ph);
@@ -204,6 +211,9 @@ uint64_t ui_gpu_render_scene(UiGpu *g, const TriInst *tris, uint32_t tn, const Q
 void ui_gpu_set_icon_run_prefix(UiGpu *g, uint32_t n) { (void)g; (void)n; }
 void ui_gpu_show_again(UiGpu *g) { (void)g; }
 bool ui_gpu_skipped(const UiGpu *g) { return !g || !g->ready; }
+uint64_t ui_gpu_renderer(const UiGpu *g) { return !g || !g->ready ? 0 : g->software || g->surface.kind == UI_SURFACE_HEADLESS ? UI_RENDER_CPU : UI_RENDER_VULKAN; }
+uint64_t blood_ui_renderers(void) { return UI_RENDER_CPU | (nako_linux_vulkan && nako_linux_vulkan() ? UI_RENDER_VULKAN : 0u); }
+uint64_t blood_ui_set_renderer(uint64_t kind) { prefer_cpu = kind == UI_RENDER_CPU; return 1; }
 bool ui_gpu_on_cpu(const UiGpu *g) { return g && g->software; }
 bool ui_gpu_post_next(UiGpu *g, UiLinuxPostPass fn, void *ctx) { (void)g; (void)fn; (void)ctx; return false; }
 

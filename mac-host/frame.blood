@@ -7,6 +7,7 @@ linear struct Window {
     offscreen: presenter.Resources
     surface: paint.Surface
     used: [bool; 256] = [false; 256]
+    drew: u64 = 0
 }
 
 @target(os: "macos")
@@ -181,7 +182,11 @@ pub fn mac_frame_present(handle: u64, ctx: u64, w: u32, h: u32, scale: f32, side
         }
         let px = std.f32.round(w.to_f32() * scale).to_u32()
         let py = std.f32.round(h.to_f32() * scale).to_u32()
-        let shown = if win.headless { win.offscreen.draw(f, mut win.surface, px, py) } else { win.output.present(f, px, py).is_some() }
+        let shown = if win.headless { win.offscreen.draw(f, mut win.surface, px, py) } else {
+            let by = win.output.present(f, px, py)
+            if by is .Some(b) { win.drew = if b is .Cpu { 4 } else { 2 } }
+            by.is_some()
+        }
         if shown { 1 } else { 0 }
     }
 }
@@ -198,4 +203,21 @@ pub fn mac_frame_read(handle: u64, mut dst: [u8]) -> u64 {
         for b in 0..4 { dst[i * 4 + b] = ((pixel >> (8 * b.to_u32())) & 255).to_u8() }
     }
     dst.len()
+}
+
+@target(os: "macos")
+@export("mac_frame_prefer_cpu")
+pub fn mac_frame_prefer_cpu(handle: u64, on: u32) {
+    let win = std.hot.box_take<Window>(handle)
+    win.output.prefer_cpu(on != 0)
+    std.hot.box_put<Window>(handle, move win)
+}
+
+/// What drew the last frame, as `ui.RENDER_*`.
+@target(os: "macos")
+@export("mac_frame_renderer")
+pub fn mac_frame_renderer(handle: u64) -> u64 {
+    let win = std.hot.box_take<Window>(handle)
+    defer std.hot.box_put<Window>(handle, move win)
+    win.drew
 }

@@ -155,6 +155,16 @@ uint64_t nako_android_open(uint64_t handle, void (*detach)(uint64_t)) {
     return s.text ? HOST : 0;
 }
 
+// The Blood host takes this up between windows, so an open one is asked for again.
+static _Atomic bool prefer_cpu;
+uint32_t nako_android_cpu(void) { return prefer_cpu; }
+uint64_t blood_ui_set_renderer(uint64_t kind) {
+    bool cpu = kind == UI_RENDER_CPU;
+    if (prefer_cpu != cpu && s.text) ui_android_on_renew();
+    prefer_cpu = cpu;
+    return 1;
+}
+
 uint64_t nako_android_handle(uint64_t host) { return host == HOST ? s.handle : 0; }
 
 void nako_android_close(void) {
