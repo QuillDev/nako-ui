@@ -14,17 +14,18 @@ pub struct Type { pub size: f32 = 13.0, pub face: u8 = 0u8, pub ink: u32 = 0x100
 struct Block { at: Spot, fill: u32, alpha: f32, radius: f32, border: Option<u32>, line: f32 }
 struct Words { at: Spot, text: str, look: Type }
 struct Slide { at: Spot, label: str, words: Vec<str>, picked: u64 }
-struct Press<Msg> { at: Spot, label: str, msg: Msg, radius: f32, is_on: bool, over: Option<u32> }
+struct Press<Msg> { at: Spot, label: str, msg: Msg, radius: f32, is_on: bool, over: Option<u32>, is_switch: bool = false }
 /// `at` is all that can be clicked, and `room` where the text goes.
 struct Entry { at: Spot, room: Spot, key: str, label: str, text: str, look: Type }
 
-pub struct Region<Msg> { pub at: Spot, blocks: Vec<Block>, words: Vec<Words>, presses: Vec<Press<Msg>>, entries: Vec<Entry>, slides: Vec<Slide> }
+pub struct Region<Msg> { pub at: Spot, blocks_input: bool = false, blocks: Vec<Block>, words: Vec<Words>, presses: Vec<Press<Msg>>, entries: Vec<Entry>, slides: Vec<Slide> }
 
 /// A field that is showing, with the text it opens with.
 pub struct Shown { pub key: str, pub label: str, pub full: str, pub at: Spot }
 
 pub struct Paper<Msg> { pub regions: Vec<Region<Msg>> = [], pub text: ui.TextSizes = ui.TextSizes {}, pub theme: Theme = Theme {}, pub fields: Vec<Shown> = [],
-    /// Applies to subsequent buttons, segments, text fields and dropdowns. None keeps the standard pills.
+    modal_layer: Option<ModalLayer<Msg>> = no_modal<Msg>(),
+    /// Applies to subsequent controls and panels. None keeps the standard pills.
     pub skin: Option<ControlSkin> = .None,
     /// Where everything that can be pressed is.
     pub buttons: Vec<Spot> = [],
@@ -121,10 +122,14 @@ pub fn Paper.icon<Msg>(mut p: Paper<Msg>, at: Spot, path: str, ink: u32) { if p.
 /// Something to press, over what is drawn there. `over` tints it under the pointer.
 pub fn Paper.press<Msg>(mut p: Paper<Msg>, at: Spot, label: str, radius: f32, is_on: bool, over: Option<u32>, move msg: Msg) {
     if p.is_still || p.is_loading { return }
-    p.buttons.push(at)
-    if !p.shows(at) { return }
+    p.add_press(Press { at, label: label.clone(), msg: move msg, radius, is_on, over })
+}
+
+fn Paper.add_press<Msg>(mut p: Paper<Msg>, move own: Press<Msg>) {
+    p.buttons.push(own.at)
+    if !p.shows(own.at) { return }
     let i = p.now()
-    p.regions[i].presses.push(Press { at, label: label.clone(), msg: move msg, radius, is_on, over })
+    p.regions[i].presses.push(move own)
 }
 /// A field to type in. A click anywhere in `at` opens it, and its text goes in `room`. `full` is the text it opens with.
 pub fn Paper.entry<Msg>(mut p: Paper<Msg>, at: Spot, room: Spot, key: str, label: str, text: str, full: str, look: Type) {
@@ -186,12 +191,29 @@ priv fn stroke_mark<Msg>(mut v: ui.View<Msg>, t: Theme, i: u64, own: Spot, w: Wo
 
 /// Hands every region to the kit, the first at the bottom. `typed` makes the message for a field from its key and its new text.
 pub fn Paper.show<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg) {
+    let end = p.regions.len()
+    if p.modal_layer is .Some(layer) {
+        p.show_layer(mut v, typed, 0, layer.start)
+        v.stack("modal", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: true }) }) { mut v =>
+            v.describe_dialog()
+            if layer.close is .Some(close) {
+                v.key(.Escape, ui.Mods {}, close.clone())
+                v.rect("backdrop", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), tab_stop: .Skip }) })
+                v.on_click(close.clone())
+                v.decorative()
+            }
+            p.show_layer(mut v, typed, layer.start, end)
+        }
+    } else { p.show_layer(mut v, typed, 0, end) }
+}
+
+priv fn Paper.show_layer<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg, start: u64, end: u64) {
     let t = p.theme
     let open_key: str = if p.draft is .Some(draft) { draft.key.clone() } else { "" }
     v.stack("paper", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        for r in 0..p.regions.len() {
+        for r in start..end {
             let one = p.regions[r]
-            let clips = v.style(ui.Style { clip_children: true })
+            let clips = v.style(ui.Style { clip_children: true, overlay: one.blocks_input, blocks_input: one.blocks_input })
             v.col_at("place", r, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: one.at.x, top: one.at.y, right: 0.0, bottom: 0.0 } }) { mut v =>
                 v.stack("region", ui.Box { w: .Fixed { pt: one.at.w }, h: .Fixed { pt: one.at.h }, style: clips }) { mut v =>
                     for b in one.blocks {
@@ -227,7 +249,7 @@ pub fn Paper.show<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (st
                         let look = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: tint, pressed_bg: tint, color: .Some(ui.Color.clear()), radius: b.radius })
                         v.col_at("press", i, place(one.at, b.at)) { mut v =>
                             v.button_box(b.label, b.label, .Fixed { pt: b.at.w }, .Fixed { pt: b.at.h }, look, b.msg.clone())
-                            v.describe(ui.SELECTABLE | (if b.is_on { ui.SELECTED } else { 0u8 }), "")
+                            if b.is_switch { v.describe_switch(b.is_on) } else { v.describe(ui.SELECTABLE | (if b.is_on { ui.SELECTED } else { 0u8 }), "") }
                         }
                     }
                     for e in one.entries {

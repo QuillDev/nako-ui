@@ -59,7 +59,7 @@ Components for Blood apps, black and white, drawn by the app itself. The same co
 
 </details>
 
-- `ui`: the components: buttons, segments, navs, fields, dropdown, searchable list, data grid, line charts, detail card, dialog, drawer, sidebar, tooltip, scrolling, rows and columns. Each can draw itself while it loads.
+- `ui`: the components: buttons, segments, navs, fields, dropdown, searchable list, data grid, line charts, detail card, modals, confirmations, form rows, color swatches, switches, badges, toasts, pan and zoom, drawer, sidebar, tooltip, scrolling, rows and columns. Each can draw itself while it loads.
 - `web`: the browser host: keys, clipboard, touch, links and downloads
 - `desktop`: what a native window supplies
 - `gallery`: every component with made-up data, shared by `gallery-web`, `gallery-native` and the kit runner in `gallery-desktop`
@@ -112,7 +112,7 @@ let row = nako.ui.Row { at: nako.ui.spot(24.0, 24.0, 400.0, 36.0) }
 paper.button(row.next(110.0), nako.ui.Button { label: "Save", kind: .Main }, Msg.Save)
 ```
 
-`example/app.blood` is a whole app in one file, and `gallery/gallery.blood` shows every component in use.
+`example/app.blood` is a whole app in one file, and the `gallery` package shows every component in use. Open **Forms & zoom** for the interactive map, form controls, modals and notifications.
 
 ## Work on it
 

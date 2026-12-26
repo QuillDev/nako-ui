@@ -1,0 +1,98 @@
+/// A clipped view onto an image or drawing. Keep the center in content fractions so it survives a resize.
+namespace nako.ui
+
+@derive(Copy)
+pub struct PanZoom {
+    pub view: Spot = Spot {}
+    pub zoom: f32 = 1.0
+    pub limit: f32 = 16.0
+    center: Offset = Offset { x: 0.5, y: 0.5 }
+    size: Offset = Offset {}
+    pub grab: Option<Offset> = .None
+}
+
+/// The whole image, in window coordinates. Draw it inside `view`.
+pub fn PanZoom.content(z: PanZoom) -> Spot {
+    let (w, h) = (z.size.x * z.zoom, z.size.y * z.zoom)
+    spot(z.view.x + z.view.w / 2.0 - w * z.center.x, z.view.y + z.view.h / 2.0 - h * z.center.y, w, h)
+}
+
+/// Fit without stretching. A change in window size preserves the point being looked at.
+pub fn PanZoom.layout(mut z: PanZoom, view: Spot, width: f32, height: f32) -> Spot {
+    z.view = view
+    let scale = if width > 0.0 && height > 0.0 { std.f32.min(view.w / width, view.h / height) } else { 0.0f32 }
+    z.size = Offset { x: width * scale, y: height * scale }
+    z.content()
+}
+
+pub fn PanZoom.fit(mut z: PanZoom) {
+    z.center = Offset { x: 0.5, y: 0.5 }
+    z.zoom = 1.0
+    z.grab = .None
+}
+
+/// Allow panning even at fit, but never lose the content entirely.
+pub fn PanZoom.pan(mut z: PanZoom, dx: f32, dy: f32) {
+    let at = z.content()
+    if at.w <= 0.0 || at.h <= 0.0 { return }
+    z.center.x = std.f32.max(0.0, std.f32.min(1.0, z.center.x - dx / at.w))
+    z.center.y = std.f32.max(0.0, std.f32.min(1.0, z.center.y - dy / at.h))
+}
+
+/// Keep the same content point under the pointer as the scale changes.
+pub fn PanZoom.zoom_at(mut z: PanZoom, x: f32, y: f32, factor: f32) {
+    let next = std.f32.max(1.0, std.f32.min(z.limit, z.zoom * factor))
+    let change = 1.0 - next / z.zoom
+    z.zoom = next
+    z.pan((x - z.view.x - z.view.w / 2.0) * change, (y - z.view.y - z.view.h / 2.0) * change)
+}
+
+pub fn PanZoom.wheel(mut z: PanZoom, x: f32, y: f32, dy: f32) -> bool {
+    if !z.view.has(x, y) || dy == 0.0 { return false }
+    let before = z.zoom
+    z.zoom_at(x, y, std.f64.pow(2.0, -dy.to_f64() / 300.0).to_f32())
+    before != z.zoom
+}
+
+pub fn PanZoom.down(mut z: PanZoom, x: f32, y: f32) -> bool {
+    if !z.view.has(x, y) { return false }
+    z.grab = .Some(Offset { x, y })
+    true
+}
+pub fn PanZoom.move_to(mut z: PanZoom, x: f32, y: f32) -> bool {
+    let .Some(from) = z.grab else { return false }
+    z.pan(x - from.x, y - from.y)
+    z.grab = .Some(Offset { x, y })
+    true
+}
+pub fn PanZoom.up(mut z: PanZoom) { z.grab = .None }
+
+pub fn PanZoom.key(mut z: PanZoom, key: str) -> bool {
+    match key {
+        "+" | "=" => z.zoom_at(z.view.x + z.view.w / 2.0, z.view.y + z.view.h / 2.0, 1.5)
+        "-" => z.zoom_at(z.view.x + z.view.w / 2.0, z.view.y + z.view.h / 2.0, 1.0 / 1.5)
+        "0" => z.fit()
+        "ArrowLeft" => z.pan(32.0, 0.0)
+        "ArrowRight" => z.pan(-32.0, 0.0)
+        "ArrowUp" => z.pan(0.0, 32.0)
+        "ArrowDown" => z.pan(0.0, -32.0)
+        _ => return false
+    }
+    true
+}
+
+/// Open the clipping region for a drawing. A loading view shows a placeholder instead.
+pub fn Paper.pan_zoom<Msg>(mut p: Paper<Msg>, mut z: PanZoom, view: Spot, w: f32, h: f32) -> Option<Spot> {
+    p.open(view)
+    if p.is_loading || p.is_still { z.up() }
+    if p.is_loading { p.bar(view); return .None }
+    .Some(z.layout(view, w, h))
+}
+
+pub fn Paper.zoom_controls<Msg>(mut p: Paper<Msg>, at: Spot, z: PanZoom, move less: Msg, move more: Msg, move fit: Msg) {
+    let row = Row { at, gap: 4.0 }
+    p.icon_button(row.next(at.h), IconButton { label: "Zoom out", icon: "M5 12h14", is_off: z.zoom <= 1.0 }, move less)
+    p.write(row.next(48.0), "${digits(z.zoom.to_f64() * 100.0, 0, false)}%", Type { face: MEDIUM, align: .Center })
+    p.icon_button(row.next(at.h), IconButton { label: "Zoom in", icon: "M5 12h14M12 5v14", is_off: z.zoom >= z.limit }, move more)
+    p.button(row.rest(), Button { label: "Fit", size: 13.0 }, move fit)
+}

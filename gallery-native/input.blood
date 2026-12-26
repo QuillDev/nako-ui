@@ -37,7 +37,7 @@ fn dispatch(mut scene: ui.Scene<gallery.Msg>, mut app: App, win: desktop.Window,
         }
         .Focus { active: false } => { app.g.up(); scene.input(mut app, ui.Input.Cancel) }
         .Scroll { x, y, dx, dy, .. } => {
-            let _ = app.g.scroll.wheel(x.to_f32() / scale, y.to_f32() / scale, dx.to_f32() * 48.0, dy.to_f32() * 48.0)
+            let _ = app.g.wheel(x.to_f32() / scale, y.to_f32() / scale, dx.to_f32() * 48.0, dy.to_f32() * 48.0)
         }
         .Key { phase: .Down, .. } => {
             if win.key(e) is .Some(k) {

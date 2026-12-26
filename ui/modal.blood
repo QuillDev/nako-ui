@@ -1,0 +1,54 @@
+/// A modal owns the top layer of the paper. Draw the page first and the modal last.
+namespace nako.ui
+
+@derive(Copy)
+struct ModalLayer<Msg> { start: u64, close: Option<Msg> }
+fn no_modal<Msg: ?Discard>() -> Option<ModalLayer<Msg>> { .None }
+
+pub struct Modal { pub title: str, pub body_h: f32, pub width: f32 = 420.0, pub close_label: str = "Close", pub description: str = "" }
+
+/// The room for custom content after the window margins and panel padding.
+pub fn modal_width(window: Spot, width: f32) -> f32 { std.f32.max(0.0, std.f32.min(window.w - 24.0, width) - 40.0) }
+
+/// Returns the body for arbitrary content. Escape, the close button and a press outside send `close`.
+pub fn Paper.modal<Msg: std.Clone>(mut p: Paper<Msg>, window: Spot, own: Modal, move close: Msg) -> Spot {
+    let w = modal_width(window, own.width)
+    let h = std.f32.max(0.0, std.f32.min(window.h - 100.0, own.body_h))
+    let at = window.middle(w + 40.0, h + 76.0)
+    let dismiss: Option<Msg> = if p.is_loading || p.is_still { .None } else { .Some(close.clone()) }
+    p.modal_layer = .Some(ModalLayer { start: p.regions.len(), close: move dismiss })
+    p.buttons = []
+    p.fields = []
+    p.hints = []
+    p.open(window)
+    p.shade(window, SHADE, if p.theme.is_dark { 0.64 } else { 0.32 })
+    p.floating_panel(at, 20.0)
+    let title = spot(at.x + 20.0, at.y + 12.0, std.f32.max(0.0, w - 32.0), 36.0)
+    p.write(title, p.short(own.title, 18.0, SEMIBOLD, title.w), Type { size: 18.0, face: SEMIBOLD })
+    let name = if own.description.is_empty() { "${own.close_label}: ${own.title}" } else { "${own.close_label}: ${own.title} ${own.description}" }
+    p.icon_button(spot(at.x + at.w - 48.0, title.y, 36.0, 36.0), IconButton { label: name, icon: "M6 6l12 12M18 6 6 18" }, move close)
+    spot(title.x, at.y + 56.0, w, h)
+}
+
+pub struct Confirmation { pub title: str, pub message: str, pub accept: str, pub cancel: str = "Cancel", pub width: f32 = 400.0 }
+
+/// A modal with a wrapping explanation and two actions. Only the explicit primary action accepts.
+pub fn Paper.confirm<Msg: std.Clone>(mut p: Paper<Msg>, window: Spot, own: Confirmation, move cancel: Msg, move accept: Msg) {
+    let w = modal_width(window, own.width)
+    let look = Type { size: 14.0, ink: GREY }
+    let text_h = p.text.lines(own.message, look.face, look.size, w).len().to_f32() * 20.0
+    let back = Button { label: own.cancel.clone() }
+    let ok = Button { label: own.accept.clone(), kind: .Main }
+    let stack = p.button_width(back, 16.0) + p.button_width(ok, 16.0) + 8.0 > w
+    let actions = if stack { 84.0f32 } else { 38.0f32 }
+    let modal = Modal { title: own.title.clone(), width: own.width, body_h: text_h + 24.0 + actions, close_label: own.cancel.clone(), description: own.message.clone() }
+    let body = p.modal(window, modal, cancel.clone())
+    let y = body.y + body.h - actions
+    if text_h <= y - body.y { let _ = p.paragraph(body.x, body.y, w, own.message, look, 20.0) } else {
+        p.write(spot(body.x, body.y, w, 20.0), p.short(own.message, look.size, look.face, w), look)
+    }
+    if stack {
+        p.button(spot(body.x, y, w, 38.0), back, move cancel)
+        p.button(spot(body.x, y + 46.0, w, 38.0), ok, move accept)
+    } else { p.answers(body.x + w, y, 38.0, [(back, move cancel), (ok, move accept)]) }
+}
