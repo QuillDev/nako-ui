@@ -382,5 +382,5 @@ pub fn Gallery.focused(mut g: Gallery, label: str) -> bool {
 }
 
 priv fn Gallery.choices(g: Gallery) -> Vec<nako.ui.Choice<Msg>> {
-    [nako.ui.Choice<Msg> { label: ROWS[i].0.clone(), msg: Msg.Pick { index: i }, is_current: i == g.picked } for i in 0..ROWS.len()]
+    [nako.ui.Choice<Msg> { label: ROWS[i].0.clone(), detail: if g.is_skinned { "Bin ${101 + i}" } else { "" }, msg: Msg.Pick { index: i }, is_current: i == g.picked } for i in 0..ROWS.len()]
 }
