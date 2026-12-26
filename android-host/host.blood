@@ -3,18 +3,6 @@ namespace android_host
 @repr(C, nopad) @derive(Copy)
 struct View { w: u32, h: u32, scale: f32 }
 
-extern service Shell {
-    @c_symbol("nako_android_detach") fn detach() -> std.ffi.CFn<fn(u64)>
-    fn open(handle: u64, detach: u64) -> u64 = "nako_android_open";
-    fn handle(id: u64) -> u64 = "nako_android_handle";
-    fn close() = "nako_android_close";
-    fn cpu() -> u32 = "nako_android_cpu";
-    fn frame(flags: u64, mut view: View) -> u64 = "nako_android_frame";
-    fn shape(run: ui.engine.TextRun, text: [u8], mut out: [gfx.GlyphInst], mut clips: [ui.engine.ClipRect], mut count: u32, original: u32) -> u64 = "nako_android_shape";
-    fn dirty(color: u32) -> u32 = "nako_android_dirty";
-    fn copy(color: u32, mut pixels: [u8]) = "nako_android_copy";
-}
-
 /// The shell owns the native window reference. Only the app thread touches this box.
 linear struct Window {
     renderer: android_vulkan.Renderer
@@ -27,19 +15,19 @@ linear struct Window {
 
 @export("blood_ui_open")
 pub fn open(_w: u64, _h: u64, _title: [u8], _kind: u64) -> u64 {
-    provide { std.Unsafe } { provide { Shell, vulkan.Driver } {
+    provide { std.Unsafe } { provide { Native, Text, vulkan.Driver } {
         let z = std.simd.f16x2.splat(0.0)
         let blank = gfx.GlyphInst { pos: std.simd.f32x2.splat(0.0), size: z, uv_pos: z, uv_size: z, color: std.simd.f16x4.splat(0.0), clip_ix: 0 }
         let win = Window {
             renderer: android_vulkan.Renderer.new(), glyphs: Vec.filled(gfx.MOST_GLYPHS, blank),
             keys: Vec.filled(gfx.MOST_GLYPHS, 0), clips: Vec.filled(gfx.MOST_CLIPS, ui.engine.clip_rect(ui.Rect.new(0.0, 0.0, 0.0, 0.0)))
         }
-        win.renderer.prefer_cpu(Shell.cpu() != 0)
+        win.renderer.prefer_cpu(locked { mut s => s.cpu })
         let handle = match std.hot.try_box_new(move win) {
             .Ok(id) => id
             .Err(w) => { let Window { renderer, .. } = w; android_vulkan.Renderer.close(move renderer); return 0 }
         }
-        let id = Shell.open(handle, Shell.detach().raw())
+        let id = attach(handle)
         if id == 0 { destroy(handle) }
         id
     } }
@@ -52,28 +40,26 @@ priv fn destroy(handle: u64) needs { std.Unsafe, vulkan.Driver } {
 
 @export("blood_ui_close")
 pub fn close(id: u64) -> u64 {
-    provide { std.Unsafe } { provide { Shell, vulkan.Driver } {
-        let handle = Shell.handle(id)
-        if handle != 0 { destroy(handle); Shell.close() }
+    provide { std.Unsafe } { provide { Native, Text, vulkan.Driver } {
+        let handle = handle_of(id)
+        if handle != 0 { destroy(handle); release() }
         0
     } }
 }
 
 /// Called from poll before the old ANativeWindow is released. Keep images and fonts.
-@c_fn("nako_android_detach") pub fn detach(handle: u64) {
-    provide { std.Unsafe } { provide { Shell, vulkan.Driver } {
-        let win = std.hot.box_take<Window>(handle)
-        win.renderer.detach()
-        win.renderer.prefer_cpu(Shell.cpu() != 0)
-        std.hot.box_put<Window>(handle, move win)
-    } }
+fn detach(handle: u64, cpu: bool) needs { std.Unsafe, vulkan.Driver } {
+    let win = std.hot.box_take<Window>(handle)
+    win.renderer.detach()
+    win.renderer.prefer_cpu(cpu)
+    std.hot.box_put<Window>(handle, move win)
 }
 
 @export("blood_ui_image")
 pub fn image(id: u64, picture: u64, rgba: [u8], w: u64, h: u64) -> u64 {
     if picture > gfx.PICTURES || w == 0 || h == 0 || w > 16384 || h > 16384 || rgba.len() < 4 * w * h { return 0 }
-    provide { Shell } {
-        let handle = Shell.handle(id)
+    provide { std.Unsafe } { provide { Native } {
+        let handle = handle_of(id)
         if handle == 0 { return 0 }
         let win = std.hot.box_take<Window>(handle)
         defer std.hot.box_put<Window>(handle, move win)
@@ -84,21 +70,21 @@ pub fn image(id: u64, picture: u64, rgba: [u8], w: u64, h: u64) -> u64 {
         if n == 0 || !win.renderer.upload(n - 1, paint.Bitmap { w, h, px: rgba[0..4 * w * h].to_vec() }) { return 0 }
         win.used[n - 1] = true
         n
-    }
+    } }
 }
 
 @export("blood_ui_image_release")
 pub fn forget(id: u64, picture: u64) -> u64 {
     if picture == 0 || picture > gfx.PICTURES { return 0 }
-    provide { Shell } {
-        let handle = Shell.handle(id)
+    provide { std.Unsafe } { provide { Native } {
+        let handle = handle_of(id)
         if handle == 0 { return 0 }
         let win = std.hot.box_take<Window>(handle)
         let _ = win.renderer.forget(picture - 1)
         win.used[picture - 1] = false
         std.hot.box_put<Window>(handle, move win)
         1
-    }
+    } }
 }
 
 /// Color glyphs sample the first external image instead of the coverage mask.
@@ -118,23 +104,25 @@ priv fn emoji(g: gfx.GlyphInst, key: u32, scale: f32) -> ui.engine.ImageInst {
     }
 }
 
-priv fn Window.sync(mut win: Window) needs { Shell } {
-    if Shell.dirty(0) != 0 {
+priv fn Window.sync(mut win: Window, t: u64) needs { Text } {
+    let lo: u32 = 0
+    let hi: u32 = 0
+    if Text.dirty(t, mut lo, mut hi) {
         let mask = Vec.filled<u8>(gfx.ATLAS * gfx.ATLAS, 0)
-        Shell.copy(0, mut mask.view_of_mut())
+        let _ = Text.copy(mut mask.view_of_mut(), Text.atlas(t), gfx.ATLAS * gfx.ATLAS)
         let _ = win.renderer.atlas(move mask)
     }
-    if Shell.dirty(1) != 0 {
+    if Text.dirty_colors(t, mut lo, mut hi) {
         let dim: u64 = 1024
         let px = Vec.filled<u8>(dim * dim * 4, 0)
-        Shell.copy(1, mut px.view_of_mut())
+        let _ = Text.copy(mut px.view_of_mut(), Text.colors(t), dim * dim * 4)
         let _ = win.renderer.upload(gfx.PICTURES, paint.Bitmap { w: dim, h: dim, px: move px })
     }
 }
 
 /// Text runs may append clips but can only reference the original clip table.
-priv fn Window.shape(mut win: Window, runs: [ui.engine.TextRun], text: [u8], original: u32, scale: f32,
-    mut pics: Vec<ui.engine.ImageInst>) -> (u64, u64) needs { Shell } {
+priv fn Window.shape(mut win: Window, t: u64, runs: [ui.engine.TextRun], text: [u8], original: u32, scale: f32,
+    mut pics: Vec<ui.engine.ImageInst>) -> (u64, u64) needs { Text } {
     let count = original
     let n: u64 = 0
     for r in runs {
@@ -142,7 +130,8 @@ priv fn Window.shape(mut win: Window, runs: [ui.engine.TextRun], text: [u8], ori
         let mask = ui.engine.RUN_BANDED | ui.engine.RUN_CLIP_INDEX
         let band = if r.align & mask == mask { std.simd.f32x4.to_array(r.clip)[1].to_bits() & 255 } else { 0 }
         let key = band | (if r.align & 128 != 0 { 256 } else { 0 })
-        let added = Shell.shape(r, text, mut win.glyphs[n..gfx.MOST_GLYPHS], mut win.clips.view_of_mut(), mut count, original)
+        let added = Text.shape(t, r, 1, text, r.align & 128 != 0, mut win.glyphs[n..gfx.MOST_GLYPHS], 0,
+            (gfx.MOST_GLYPHS - n).to_u32(), mut win.clips.view_of_mut(), mut count, gfx.MOST_CLIPS.to_u32(), original).to_u64()
         // Compact in place: the write cursor never overtakes the read cursor.
         let end = n + added
         for j in n..end {
@@ -163,22 +152,22 @@ priv fn Window.shape(mut win: Window, runs: [ui.engine.TextRun], text: [u8], ori
 pub fn present(id: u64, quads: [ui.engine.QuadInst], tris: [ui.engine.TriInst], _icons: [ui.engine.IconRun],
     runs: [ui.engine.TextRun], text: [u8], strokes: [ui.engine.StrokeInst], images: [ui.engine.ImageInst],
     clips: [ui.engine.ClipRect], flags: u64, side: u64) -> u64 {
-    provide { std.Unsafe } { provide { Shell, android.Ndk, vulkan.Driver } {
-        let handle = Shell.handle(id)
+    provide { std.Unsafe } { provide { Native, Text, android.Ndk, vulkan.Driver } {
+        let handle = handle_of(id)
         if handle == 0 || clips.len() > gfx.MOST_CLIPS || images.len() > gfx.MOST_IMAGES { return 0 }
-        let view = View { w: 0, h: 0, scale: 0.0 }
-        let window = Shell.frame(flags, mut view)
-        if window == 0 { return 0 }
+        let .Some(s) = frame(flags) else { return 0 }
+        let view = s.view
+        Text.begin(s.text)
         let start = std.perf.now_ns()
         let win = std.hot.box_take<Window>(handle)
         defer std.hot.box_put<Window>(handle, move win)
         let pics = images.to_vec()
         for i in 0..clips.len() { win.clips[i] = clips[i] }
-        let (n, count) = win.shape(runs, text, clips.len().to_u32(), view.scale, mut pics)
+        let (n, count) = win.shape(s.text, runs, text, clips.len().to_u32(), view.scale, mut pics)
         let .Some(frame) = host.kit_frame(view.w, view.h, view.scale, side.to_f32() / 256.0, quads, tris, pics, strokes,
             win.clips[0..count], win.glyphs[0..n], win.keys[0..n]) else { return 0 }
-        win.sync()
-        let by = win.renderer.present_frame(window, frame) ?? return 0
+        win.sync(s.text)
+        let by = win.renderer.present_frame(s.win, frame) ?? return 0
         win.drew = if by is .Cpu { ui.RENDER_CPU } else { ui.RENDER_VULKAN }
         1 + (std.perf.now_ns() - start) / 1000
     } }
@@ -191,11 +180,11 @@ pub fn renderers() -> u64 {
 
 @export("blood_ui_renderer")
 pub fn renderer(id: u64) -> u64 {
-    provide { Shell } {
-        let handle = Shell.handle(id)
+    provide { std.Unsafe } { provide { Native } {
+        let handle = handle_of(id)
         if handle == 0 { return 0 }
         let win = std.hot.box_take<Window>(handle)
         defer std.hot.box_put<Window>(handle, move win)
         win.drew
-    }
+    } }
 }
