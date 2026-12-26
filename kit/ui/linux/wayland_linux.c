@@ -535,10 +535,10 @@ static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, w
     (void)p; (void)t;
     LinuxShell *s = d;
     if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL) return;
-    // Without a count of notches, one is taken to be 10 points, as most compositors send.
-    double dy = s->axis_fine ? -wl_fixed_to_double(v) : -(s->axis_steps ? (double)s->axis_steps : wl_fixed_to_double(v) / 10.0) * WHEEL_NOTCH;
+    HostEvent ev;
+    blood_linux_wheel(s->axis_fine, s->axis_steps, wl_fixed_to_double(v), mono_ns(), &ev);
     s->axis_steps = 0;
-    ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .mods = s->axis_fine ? UI_WHEEL_PRECISE : 0u, .b = clamp_fp16(dy), .t_ns = mono_ns() });
+    ui_linux_push(s, ev);
 }
 static void ptr_frame(void *d, struct wl_pointer *p) { (void)p; ((LinuxShell *)d)->axis_steps = 0; }
 static void ptr_source(void *d, struct wl_pointer *p, uint32_t source) {
@@ -1010,8 +1010,8 @@ fail:
     s->rep_rate = init_rate;
     s->rep_delay_ms = init_delay;
     pthread_mutex_lock(&s->mu);
-    s->head = 0u;
-    s->tail = 0u;
+    s->queue.head = 0u;
+    s->queue.tail = 0u;
     pthread_mutex_unlock(&s->mu);
     return false;
 }

@@ -1,0 +1,55 @@
+/// Headless pixels are ARGB words. Keep the PNG RGBA8 even for opaque frames.
+namespace linux_host
+
+extern service Png {
+    fn open(path: std.ffi.CStr, mode: std.ffi.CStr) -> u64 = "fopen";
+    fn write(@ptr data: [u8], size: u64, len: u64, stream: u64) -> u64 = "fwrite";
+    fn close(stream: u64) -> i32 = "fclose";
+}
+
+priv fn chunk(mut out: Vec<u8>, tag: [u8], data: [u8]) {
+    out.push_u32_be(data.len().to_u32())
+    out.push_bytes(tag)
+    out.push_bytes(data)
+    out.push_u32_be(std.hash.crc32_from(std.hash.crc32(tag), data))
+}
+
+// PNG Sub filter: each channel is relative to its left neighbor, modulo 256.
+@overflow(wrap)
+priv fn filtered(pixels: [u32], w: u64, h: u64) -> Vec<u8> {
+    let rows: Vec<u8> = Vec.with_capacity(h * (4 * w + 1))
+    for y in 0..h {
+        rows.push(1)
+        let left: u32 = 0
+        for x in 0..w {
+            let p = pixels[y * w + x]
+            rows.push((p >> 16).to_u8() - (left >> 16).to_u8())
+            rows.push((p >> 8).to_u8() - (left >> 8).to_u8())
+            rows.push(p.to_u8() - left.to_u8())
+            rows.push((p >> 24).to_u8() - (left >> 24).to_u8())
+            left = p
+        }
+    }
+    rows
+}
+
+@target(os: "linux") @export("nako_linux_png")
+pub fn save(path: std.ffi.CStr, pixels: [u32], w: u32, h: u32) -> u32 {
+    if w == 0 || h == 0 || w > 16384 || h > 16384 || pixels.len() != w.to_u64() * h.to_u64() { return 0 }
+    let header: Vec<u8> = []
+    header.push_u32_be(w)
+    header.push_u32_be(h)
+    header.push_bytes([8, 6, 0, 0, 0])
+    let out: Vec<u8> = []
+    out.push_bytes(b"\x89PNG\r\n\x1a\n")
+    chunk(mut out, b"IHDR", header)
+    chunk(mut out, b"sRGB", [0])
+    chunk(mut out, b"IDAT", std.compress.deflate.deflate_zlib(filtered(pixels, w.to_u64(), h.to_u64())))
+    chunk(mut out, b"IEND", [])
+    provide { Png } {
+        let file = Png.open(path, c"wb")
+        if file == 0 { return 0 }
+        let n = Png.write(out, 1, out.len(), file)
+        if Png.close(file) == 0 && n == out.len() { 1 } else { 0 }
+    }
+}

@@ -1,0 +1,55 @@
+namespace ui.linux
+
+priv fn fits(pt: u32, scale: f32, buffer: u32) -> bool {
+    std.f32.clamp(std.f32.round(pt.to_f32() * scale), 1.0, 8192.0).to_u32() % buffer == 0
+}
+
+// Wayland rejects a frame whose pixel dimensions aren't multiples of buffer_scale.
+priv fn snap(pt: u32, scale: f32, buffer: u32) -> u32 {
+    let size = std.num.clamp(pt, 1, 16384)
+    if fits(size, scale, buffer) { return size }
+    for d in 1..=buffer * 4 {
+        if size + d <= 16384 && fits(size + d, scale, buffer) { return size + d }
+        if size > d && fits(size - d, scale, buffer) { return size - d }
+    }
+    size
+}
+
+@target(os: "linux") @export("blood_linux_wayland_size")
+pub fn wayland_size(w: u32, h: u32, scale: f32, version: u32, output: f32, mut width: u32, mut height: u32, mut effective: f32) -> i32 {
+    let buffer: u32 = if version >= 3 && output >= 1.0 { std.f32.min(output, 4.0).to_u32() } else { 1 }
+    let px = if std.f32.is_finite(scale) && scale >= 0.25 { scale } else { 1.0 }
+    width = snap(w, px, buffer)
+    height = snap(h, px, buffer)
+    effective = scale
+    if !fits(width, px, buffer) || !fits(height, px, buffer) {
+        width = std.num.clamp(w, 1, 8192 / buffer)
+        height = std.num.clamp(h, 1, 8192 / buffer)
+        effective = buffer.to_f32()
+    }
+    buffer.to_i32()
+}
+
+priv fn positive(v: f32) -> bool { std.f32.is_finite(v) && v > 0.0 }
+
+@target(os: "linux") @export("blood_linux_x11_size")
+pub fn x11_size(w: u32, h: u32, scale: f32, mut width: u32, mut height: u32) -> u32 {
+    let px = if positive(scale) { scale } else { 1.0 }
+    width = std.f32.min(16384.0, std.f32.round(w.to_f32() / px)).to_u32()
+    height = std.f32.min(16384.0, std.f32.round(h.to_f32() / px)).to_u32()
+    if width > 0 && height > 0 { 1 } else { 0 }
+}
+
+priv fn minimum(pt: f32, scale: f32) -> u32 {
+    if !positive(pt) { return 1 }
+    std.f32.clamp(std.f32.round(std.f32.ceil(pt) * scale), 1.0, 65535.0).to_u32()
+}
+
+@target(os: "linux") @export("blood_linux_x11_hints")
+pub fn x11_hints(w: f32, h: f32, scale: f32, mut hints: [u32]) {
+    if !positive(w) && !positive(h) { return }
+    let px = if positive(scale) { scale } else { 1.0 }
+    hints[0] = 16 // ICCCM PMinSize
+    hints[5] = minimum(w, px)
+    hints[6] = minimum(h, px)
+}

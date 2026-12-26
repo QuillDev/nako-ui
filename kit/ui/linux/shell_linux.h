@@ -5,7 +5,6 @@
 #endif
 #include "ui_linux.h"
 #include "../ui_ime.h"
-#include "../ui_inbox.h"
 
 #if UI_LINUX_HAS_SHELL
 #include "third_party/xdg-shell-client-protocol.h"
@@ -66,8 +65,6 @@
 #define TICK_NS     8333333uLL
 // Without a graphics card the processor draws every frame, so animations take fewer.
 #define SLOW_TICK_NS 33333333uLL
-// Points a mouse wheel scrolls a notch, as in Chromium and the Rust app.
-#define WHEEL_NOTCH 120
 #define WL_FRAME_WAIT_NS 100000000uLL
 
 #define EV_TICK   1u
@@ -88,12 +85,27 @@
 #define MOD_SHIFT   2u
 #define MOD_ALT     4u
 #define MOD_SUPER   8u
-#define MOD_REPEAT  16u
-// EV_DOWN and EV_UP carry the button in mods bits 16..17: 0 left, 1 right, 2 middle.
-#define BUTTON_SHIFT 16u
 #define DROP_MAX     (1024u * 1024u)
 #define DROP_WAIT_NS 5000000000uLL
-_Static_assert(MOD_REPEAT == UI_MOD_REPEAT, "MOD_REPEAT must match UI_MOD_REPEAT");
+
+// ui.linux.Inbox. The window lock protects the queue, including quit and repaint.
+typedef struct {
+    HostEvent ring[INBOX_CAP];
+    uint32_t head, tail, pending, mods;
+    uint64_t at;
+    uint32_t repaint, drained_resize;
+} LinuxInbox;
+
+uint32_t blood_linux_enqueue(LinuxInbox *, const HostEvent *);
+void blood_linux_adopt_inbox(LinuxInbox *);
+uint64_t blood_linux_drain(LinuxInbox *, HostEvent *, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, uint64_t);
+uint32_t blood_linux_key(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint64_t, HostEvent *);
+void blood_linux_point(uint32_t, uint32_t, double, double, uint64_t, HostEvent *);
+void blood_linux_wheel(uint32_t, int32_t, double, uint64_t, HostEvent *);
+void blood_linux_script(uint32_t, uint32_t, uint32_t, uint32_t, HostEvent *);
+int32_t blood_linux_wayland_size(uint32_t, uint32_t, float, uint32_t, float, uint32_t *, uint32_t *, float *);
+uint32_t blood_linux_x11_size(uint32_t, uint32_t, float, uint32_t *, uint32_t *);
+void blood_linux_x11_hints(float, float, float, uint32_t *, uint64_t);
 
 typedef struct LinuxShell {
     UiSurfaceKind kind;
@@ -226,9 +238,6 @@ typedef struct LinuxShell {
     uint32_t          x11_last_rel_time;
     uint8_t           x11_last_rel_detail;
     bool              x11_has_rel;
-    // Latched by X11 expose/map and Wayland frame_done on skipped frames; drained as EV_RESIZE
-    // with the current dimensions.
-    bool              repaint_pending;
     bool              x11_has_xkb;
     bool              x11_mods_valid;
     bool              x11_mods_dirty;
@@ -258,11 +267,7 @@ typedef struct LinuxShell {
     bool            mu_init;
     int             wake_fds[2];
     UiShellCore     core;
-    HostEvent inbox[INBOX_CAP];
-    uint32_t  head, tail;
-    bool      quit_pending;
-    uint32_t  quit_pending_mods;
-    uint64_t  quit_pending_ns;
+    LinuxInbox queue;
 #if UI_LINUX_HAS_ATSPI && UI_LINUX_A11Y_ENABLED
     UiLinuxA11y *a11y;
 #endif
@@ -273,14 +278,6 @@ typedef struct LinuxShell {
 #endif
 
     bool      theme_light;
-
-    // Reusable per-shell scratch buffers for lowering IconRun entries into TextRuns.
-    TextRun  *icon_runs;
-    size_t    icon_runs_cap;
-    uint8_t  *icon_text;
-    size_t    icon_text_cap;
-    ClipRect *icon_clips;
-    size_t    icon_clips_cap;
 
     // Headless telemetry: frames by kind, and GPU submit samples (microseconds).
     uint32_t  paint_n, relayout_n, rebuild_n;
@@ -304,7 +301,6 @@ UI_LINUX_INTERNAL void     ui_linux_push(LinuxShell *s, HostEvent ev);
 UI_LINUX_INTERNAL void     ui_linux_request_repaint(LinuxShell *s);
 UI_LINUX_INTERNAL void     drain_wake(LinuxShell *s);
 UI_LINUX_INTERNAL void     set_focus(LinuxShell *s, bool on);
-UI_LINUX_INTERNAL int32_t  clamp_fp16(double v);
 UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, double x_pt, double y_pt);
 UI_LINUX_INTERNAL void     push_button(LinuxShell *s, uint32_t kind, uint32_t button, double x_pt, double y_pt);
 UI_LINUX_INTERNAL void     drop_clear(LinuxShell *s);

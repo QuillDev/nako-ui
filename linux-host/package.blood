@@ -1,7 +1,7 @@
 /// Presentation for the kit's Wayland and XCB windows.
 Package {
     name: "linux_host"
-    ffi: Ffi { symbols: ["nako_linux_*"] }
+    ffi: Ffi { symbols: ["nako_linux_*", "ui_text_*", "memcpy", "fopen", "fwrite", "fclose"] }
     deps: [
         Dep { name: "gfx" }
         Dep { name: "ui", allow_ffi: true }
