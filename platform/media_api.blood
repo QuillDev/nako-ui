@@ -1,0 +1,68 @@
+/// Optional Linux media libraries. All pointers and size_t values here are 64-bit.
+namespace nako.platform
+
+pub shareable extern service MediaApi {
+    @target(os: "linux") fn load(name: std.ffi.CStr, flags: i32) -> u64 = "dlopen";
+    @target(os: "linux") fn symbol(lib: u64, name: std.ffi.CStr) -> u64 = "dlsym";
+    fn copy(dst: u64, @ptr src: [u8], n: u64) -> u64 = "memcpy";
+    fn read(@ptr mut dst: [u8], src: u64, n: u64) -> u64 = "memcpy";
+    fn words(@ptr mut dst: [u64], src: u64, n: u64) -> u64 = "memcpy";
+    fn ints(@ptr mut dst: [i32], src: u64, n: u64) -> u64 = "memcpy";
+
+    @indirect fn alloc(f: u64) -> u64;
+    @indirect fn pointer(f: u64, p: u64) -> u64;
+    @indirect fn release(f: u64, p: u64);
+    @indirect fn destroy(f: u64, @ptr mut p: [u64]);
+    @indirect fn decoder(f: u64, codec: i32) -> u64;
+    @indirect fn log_level(f: u64, level: i32);
+    @indirect fn option(f: u64, ctx: u64, key: std.ffi.CStr, value: std.ffi.CStr, flags: i32) -> i32;
+    @indirect fn start(f: u64, ctx: u64, codec: u64, options: u64) -> i32;
+    @indirect fn packet(f: u64, packet: u64, size: i32) -> i32;
+    @indirect fn transfer(f: u64, ctx: u64, data: u64) -> i32;
+    @target(os: "linux") fn clock(kind: i32, @ptr mut time: [i64]) -> i32 = "clock_gettime";
+    @target(os: "linux") fn yield_cpu() -> i32 = "sched_yield";
+    fn compare(a: u64, b: std.ffi.CStr) -> i32 = "strcmp";
+    fn prefix(a: u64, b: std.ffi.CStr, n: u64) -> i32 = "strncmp";
+    @target(os: "linux") @c_symbol("platform_media_setup") fn setup() -> std.ffi.CFn<fn(u64, u64, u64)>
+    @target(os: "linux") @c_symbol("platform_media_need") fn need() -> std.ffi.CFn<fn(u64, u32, u64)>
+    @target(os: "linux") @c_symbol("platform_media_seek") fn seek_data() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+
+    @indirect fn init(f: u64, argc: u64, argv: u64, error: u64) -> i32;
+    @indirect fn named(f: u64, object: u64, name: std.ffi.CStr) -> u64;
+    @indirect fn remove(f: u64, registry: u64, plugin: u64);
+    @indirect fn rank(f: u64, feature: u64, value: u32);
+    @indirect fn make(f: u64, name: std.ffi.CStr, id: u64) -> u64;
+    @indirect fn bin(f: u64, desc: std.ffi.CStr, ghost: i32, error: u64) -> u64;
+    @indirect fn state(f: u64, element: u64, state: i32) -> i32;
+    @indirect fn current(f: u64, element: u64, @ptr mut state: [i32], pending: u64, timeout: u64) -> i32;
+    @indirect fn query(f: u64, element: u64, format: i32, @ptr mut time: [i64]) -> i32;
+    @indirect fn seek(f: u64, element: u64, rate: f64, format: i32, flags: i32, start: i32, at: i64, stop: i32, end: i64) -> i32;
+    @indirect fn indexed(f: u64, object: u64, index: u32) -> u64;
+    @indirect fn field(f: u64, st: u64, name: std.ffi.CStr, @ptr mut value: [i32]) -> i32;
+    @indirect fn buffer(f: u64, @ptr bytes: [u8], n: u64) -> u64;
+    @indirect fn extract(f: u64, buffer: u64, offset: u64, @ptr mut dst: [u8], n: u64) -> u64;
+    @indirect fn connect(f: u64, instance: u64, name: std.ffi.CStr, callback: u64, user: u64, notify: u64, flags: i32) -> u64;
+    @indirect fn source_size(f: u64, src: u64, size: i64);
+    @indirect fn stream(f: u64, src: u64, kind: i32);
+    @indirect fn eos(f: u64, src: u64) -> i32;
+    @indirect fn pull(f: u64, sink: u64, timeout: u64) -> u64;
+    @indirect fn set_arg(f: u64, obj: u64, name: std.ffi.CStr, text: std.ffi.CStr);
+    @indirect fn set(f: u64, obj: u64, name: std.ffi.CStr, value: Value);
+    @indirect fn get(f: u64, obj: u64, name: std.ffi.CStr, mut value: Value);
+}
+
+@repr(C) @derive(Copy)
+struct Value { kind: u64, data: u64 = 0, extra: u64 = 0 }
+
+fn word(at: u64) -> u64 needs { MediaApi } {
+    let value: [u64; 1] = [0]
+    let _ = MediaApi.words(mut value, at, 8)
+    value[0]
+}
+
+/// Keep the library loaded for the lifetime of its function pointers and callbacks.
+fn symbol(lib: u64, name: std.ffi.CStr) -> u64 needs { MediaApi } fails { NotFound } {
+    let address = MediaApi.symbol(lib, name)
+    if address == 0 { fail NotFound {} }
+    address
+}

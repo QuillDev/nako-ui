@@ -1,0 +1,87 @@
+/// Player libraries are optional. Resolve every entry, including the registry controls,
+/// before initializing or handing GStreamer any bytes.
+namespace nako.platform
+
+struct Gst {
+    make: u64, bin: u64, named: u64, state: u64, current: u64, position: u64, duration: u64, seek: u64
+    bus: u64, pop: u64, unref: u64, release: u64, extract: u64, buffer: u64, caps: u64, structure: u64, field: u64
+    set: u64, get: u64, arg: u64, element: u64, connect: u64, pull: u64, preroll: u64, input: InputApi
+}
+
+@derive(Copy)
+struct InputApi { size: u64, stream: u64, connect: u64, buffer: u64, push: u64, eos: u64 }
+
+fn load_gst() -> Gst needs { MediaApi } fails { NotFound } {
+    let g = MediaApi.load(c"libgstreamer-1.0.so.0", 2)
+    let app = MediaApi.load(c"libgstapp-1.0.so.0", 2)
+    if g == 0 || app == 0 { fail NotFound {} }
+    // dlsym on the GStreamer handle searches its GLib and GObject dependencies too.
+    let connect = symbol(g, c"g_signal_connect_data")?
+    let gst = Gst {
+        make: symbol(g, c"gst_element_factory_make")?, bin: symbol(g, c"gst_parse_bin_from_description")?, named: symbol(g, c"gst_bin_get_by_name")?
+        state: symbol(g, c"gst_element_set_state")?, current: symbol(g, c"gst_element_get_state")?
+        position: symbol(g, c"gst_element_query_position")?, duration: symbol(g, c"gst_element_query_duration")?, seek: symbol(g, c"gst_element_seek")?
+        bus: symbol(g, c"gst_element_get_bus")?, pop: symbol(g, c"gst_bus_pop_filtered")?
+        unref: symbol(g, c"gst_mini_object_unref")?, release: symbol(g, c"gst_object_unref")?
+        extract: symbol(g, c"gst_buffer_extract")?, buffer: symbol(g, c"gst_sample_get_buffer")?, caps: symbol(g, c"gst_sample_get_caps")?
+        structure: symbol(g, c"gst_caps_get_structure")?, field: symbol(g, c"gst_structure_get_int")?
+        set: symbol(g, c"g_object_set_property")?, get: symbol(g, c"g_object_get_property")?, arg: symbol(g, c"gst_util_set_object_arg")?
+        element: symbol(g, c"gst_element_get_type")?, connect
+        pull: symbol(app, c"gst_app_sink_try_pull_sample")?, preroll: symbol(app, c"gst_app_sink_try_pull_preroll")?
+        input: InputApi {
+            size: symbol(app, c"gst_app_src_set_size")?, stream: symbol(app, c"gst_app_src_set_stream_type")?, connect
+            buffer: symbol(g, c"gst_buffer_new_memdup")?, push: symbol(app, c"gst_app_src_push_buffer")?, eos: symbol(app, c"gst_app_src_end_of_stream")?
+        }
+    }
+    restrict_plugins(g)?
+    gst
+}
+
+/// Keep only decoding and playback plugins. In particular no playlist readers.
+priv fn keeps(name: u64) -> bool needs { MediaApi } {
+    if name == 0 { return false }
+    let allowed = [
+        c"staticelements", c"coreelements", c"typefindfunctions", c"playback", c"app", c"audioconvert", c"audioresample", c"audiofx", c"volume", c"autodetect",
+        c"pulseaudio", c"pipewire", c"alsa", c"wavparse", c"aiff", c"ogg", c"vorbis", c"opus", c"opusparse", c"flac", c"mpg123", c"id3demux", c"apetag",
+        c"audioparsers", c"isomp4", c"faad", c"fdkaac", c"libav", c"openh264", c"vpx", c"dav1d", c"de265", c"videoparsersbad", c"va", c"nvcodec",
+        c"videoconvertscale", c"videoconvert", c"videoscale", c"videofilter", c"jpeg", c"theora", c"speex"
+    ]
+    for item in allowed { if MediaApi.compare(name, item) == 0 { return true } }
+    false
+}
+
+priv fn restrict_plugins(g: u64) needs { MediaApi } fails { NotFound } {
+    let registry = symbol(g, c"gst_registry_get")?
+    let plugins = symbol(g, c"gst_registry_get_plugin_list")?
+    let name = symbol(g, c"gst_plugin_get_name")?
+    let remove = symbol(g, c"gst_registry_remove_plugin")?
+    let free_plugins = symbol(g, c"gst_plugin_list_free")?
+    let features = symbol(g, c"gst_registry_get_feature_list_by_plugin")?
+    let title = symbol(g, c"gst_object_get_name")?
+    let rank = symbol(g, c"gst_plugin_feature_set_rank")?
+    let free_features = symbol(g, c"gst_plugin_feature_list_free")?
+    let free = symbol(g, c"g_free")?
+    if MediaApi.init(symbol(g, c"gst_init_check")?, 0, 0, 0) == 0 { fail NotFound {} }
+    let reg = MediaApi.alloc(registry)
+    if reg == 0 { fail NotFound {} }
+    // GList begins with data and next. The lists own references even during removal.
+    let all = MediaApi.pointer(plugins, reg)
+    let node = all
+    while node != 0 {
+        let plugin = word(node)
+        if !keeps(MediaApi.pointer(name, plugin)) { MediaApi.remove(remove, reg, plugin) }
+        node = word(node + 8)
+    }
+    MediaApi.release(free_plugins, all)
+    // Keep libav decoders but disable its own demuxers, including playlist support.
+    let av = MediaApi.named(features, reg, c"libav")
+    node = av
+    while node != 0 {
+        let feature = word(node)
+        let text = MediaApi.pointer(title, feature)
+        if text == 0 || MediaApi.prefix(text, c"avdemux", 7) == 0 { MediaApi.rank(rank, feature, 0) }
+        MediaApi.release(free, text)
+        node = word(node + 8)
+    }
+    MediaApi.release(free_features, av)
+}

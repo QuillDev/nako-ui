@@ -1,0 +1,185 @@
+namespace nako.platform
+
+priv const LOADING: i64 = 0
+priv const PAUSED: i64 = 1
+priv const PLAYING: i64 = 2
+priv const ENDED: i64 = 3
+priv const FAILED: i64 = 4
+priv const GST_NULL: i32 = 1
+priv const GST_PAUSED: i32 = 3
+priv const GST_PLAYING: i32 = 4
+priv const GST_TIME: i32 = 3
+
+struct Player {
+    checked: bool = false, gst: Option<Gst> = .None
+    id: u64 = 0, play: u64 = 0, bus: u64 = 0, out: u64 = 0, key: u64 = 0
+    rate: f64 = 1.0, pos: i64 = 0, len: i64 = -1, wanted: i64 = -1, since: i64 = 0
+    state: i64 = LOADING, on: bool = false
+}
+
+priv fn seconds() -> i64 needs { MediaApi } {
+    let time: [i64; 2] = [0, 0]
+    let _ = MediaApi.clock(1, mut time)
+    time[0]
+}
+
+fn Player.close(mut p: Player) needs { MediaApi } {
+    let .Some(g) = p.gst else { return }
+    if p.play != 0 {
+        // Going to NULL stops streaming threads before we release their input.
+        let _ = MediaApi.state(g.state, p.play, GST_NULL)
+        if p.bus != 0 { MediaApi.release(g.release, p.bus) }
+        if p.out != 0 { MediaApi.release(g.release, p.out) }
+        MediaApi.release(g.release, p.play)
+    }
+    if p.key != 0 { std.hot.box_drop<MediaSource>(p.key) }
+    p = Player { checked: true, gst: .Some(g) }
+}
+
+fn Player.open(mut p: Player, id: u64, data: [u8], video: bool) -> bool needs { MediaApi } {
+    p.close()
+    if !(std.os.target() is .Linux) { return false }
+    if data.is_empty() { return false }
+    if !p.checked {
+        p.checked = true
+        p.gst = (try load_gst()).ok()
+    }
+    let .Some(g) = p.gst else { return false }
+    p.id = id
+    p.since = seconds()
+    p.play = MediaApi.make(g.make, c"playbin", 0)
+    if p.play == 0 { return false }
+    if !p.configure(g, data, video) { p.close(); return false }
+    true
+}
+
+priv fn Player.configure(mut p: Player, g: Gst, data: [u8], video: bool) -> bool needs { MediaApi } {
+    // Non-variadic GObject properties. Read the playbin-specific flags type before setting
+    // just audio, software volume and optionally video. No subtitles or disk buffering.
+    let flags = Value { kind: 0 }
+    MediaApi.get(g.get, p.play, c"flags", mut flags)
+    if flags.kind == 0 { return false }
+    flags.data = if video { 19 } else { 18 }
+    MediaApi.set(g.set, p.play, c"flags", flags)
+    MediaApi.set_arg(g.arg, p.play, c"uri", c"appsrc://")
+    let element = MediaApi.alloc(g.element)
+    let tempo = MediaApi.make(g.make, c"scaletempo", 0)
+    if tempo != 0 { MediaApi.set(g.set, p.play, c"audio-filter", Value { kind: element, data: tempo }) }
+    if video {
+        let bin = MediaApi.bin(g.bin, c"videoflip video-direction=auto ! videoscale ! videoconvert ! video/x-raw,format=RGBA,pixel-aspect-ratio=1/1,width=[1,1920],height=[1,1920] ! appsink name=out max-buffers=2 drop=true", 1, 0)
+        if bin == 0 { return false }
+        p.out = MediaApi.named(g.named, bin, c"out")
+        MediaApi.set(g.set, p.play, c"video-sink", Value { kind: element, data: bin })
+        if p.out == 0 { return false }
+    }
+    let .Ok(key) = std.hot.try_box_new_shared(MediaSource { api: g.input, data: data.to_vec() }) else { return false }
+    p.key = key
+    if MediaApi.connect(g.connect, p.play, c"source-setup", MediaApi.setup().raw(), key, 0, 0) == 0 { return false }
+    p.bus = MediaApi.pointer(g.bus, p.play)
+    p.bus != 0 && MediaApi.state(g.state, p.play, GST_PAUSED) != 0
+}
+
+fn Player.matches(p: Player, id: u64) -> bool { p.play != 0 && p.id == id }
+
+fn Player.play(mut p: Player, on: bool) needs { MediaApi } {
+    let .Some(g) = p.gst else { return }
+    p.on = on
+    if on && p.state == ENDED { p.seek(0, true) }
+    let _ = MediaApi.state(g.state, p.play, if on { GST_PLAYING } else { GST_PAUSED })
+}
+
+fn Player.seek(mut p: Player, at: i64, exact: bool) needs { MediaApi } {
+    let .Some(g) = p.gst else { return }
+    if p.state == LOADING { p.wanted = at; return }
+    p.wanted = -1
+    p.pos = at
+    if p.state == ENDED { p.state = if p.on { PLAYING } else { PAUSED } }
+    // Flush plus accurate or key-unit seek, from the requested time, leaving the end alone.
+    let _ = MediaApi.seek(g.seek, p.play, p.rate, GST_TIME, if exact { 3 } else { 5 }, 1, at, 0, -1)
+}
+
+fn Player.speed(mut p: Player, thousandths: i32) needs { MediaApi } {
+    p.rate = thousandths.to_f64() / 1000.0
+    if p.state != ENDED { let at = p.pos; p.seek(at, true) }
+}
+
+fn Player.volume(p: Player, thousandths: i32, muted: bool) needs { MediaApi } {
+    let .Some(g) = p.gst else { return }
+    // G_TYPE_DOUBLE and G_TYPE_BOOLEAN.
+    MediaApi.set(g.set, p.play, c"volume", Value { kind: 60, data: (thousandths.to_f64() / 1000.0).to_bits() })
+    MediaApi.set(g.set, p.play, c"mute", Value { kind: 20, data: if muted { 1 } else { 0 } })
+}
+
+priv fn Player.frame(p: Player, g: Gst) -> Option<Picture> needs { MediaApi } {
+    let sample: u64 = 0
+    loop {
+        let next = MediaApi.pull(g.pull, p.out, 0)
+        if next == 0 { break }
+        if sample != 0 { MediaApi.release(g.unref, sample) }
+        sample = next
+    }
+    if sample == 0 { sample = MediaApi.pull(g.preroll, p.out, 0) }
+    if sample == 0 { return .None }
+    defer MediaApi.release(g.unref, sample)
+    let caps = MediaApi.pointer(g.caps, sample)
+    if caps == 0 { return .None }
+    let st = MediaApi.indexed(g.structure, caps, 0)
+    if st == 0 { return .None }
+    let w: [i32; 1] = [0]
+    let h: [i32; 1] = [0]
+    if MediaApi.field(g.field, st, c"width", mut w) == 0 || MediaApi.field(g.field, st, c"height", mut h) == 0 { return .None }
+    if w[0] <= 0 || w[0] > 1920 || h[0] <= 0 || h[0] > 1920 { return .None }
+    let buffer = MediaApi.pointer(g.buffer, sample)
+    let n = (w[0] * h[0] * 4).to_u64()
+    let rgba: Vec<u8> = Vec.filled(n, 0u8)
+    if buffer == 0 || MediaApi.extract(g.extract, buffer, 0, mut rgba, n) != n { return .None }
+    .Some(Picture { w: w[0].to_u32(), h: h[0].to_u32(), rgba })
+}
+
+priv fn Player.failed(mut p: Player, g: Gst) needs { MediaApi } {
+    p.state = FAILED
+    let _ = MediaApi.state(g.state, p.play, GST_NULL)
+}
+
+priv fn Player.poll(mut p: Player, g: Gst) needs { MediaApi } {
+    // Filter for EOS and ERROR together: polling for one discards the other.
+    let ended = false
+    loop {
+        let msg = MediaApi.indexed(g.pop, p.bus, 3)
+        if msg == 0 { break }
+        let kind: [i32; 1] = [0]
+        // GstMessage.type follows GstMiniObject in the 64-bit 1.0 ABI.
+        let _ = MediaApi.ints(mut kind, msg + 64, 4)
+        MediaApi.release(g.unref, msg)
+        if kind[0] != 1 { p.failed(g); return }
+        ended = true
+    }
+    if p.state == FAILED { return }
+    let cur: [i32; 1] = [0]
+    let how = MediaApi.current(g.current, p.play, mut cur, 0, 0)
+    if p.state == LOADING {
+        if how == 2 || cur[0] < GST_PAUSED {
+            if seconds() - p.since > 10 { p.failed(g) }
+            return
+        }
+        let count = Value { kind: 24 } // G_TYPE_INT
+        MediaApi.get(g.get, p.play, if p.out != 0 { c"n-video" } else { c"n-audio" }, mut count)
+        if count.data == 0 { p.failed(g); return }
+        p.state = PAUSED
+        if p.wanted >= 0 || p.rate != 1.0 { let at = std.num.max(p.wanted, 0); p.seek(at, true) }
+    }
+    p.state = if ended || p.state == ENDED { ENDED } else if p.on { PLAYING } else { PAUSED }
+    let time: [i64; 1] = [0]
+    if MediaApi.query(g.position, p.play, GST_TIME, mut time) != 0 && time[0] >= 0 { p.pos = time[0] }
+    if MediaApi.query(g.duration, p.play, GST_TIME, mut time) != 0 && time[0] > 0 { p.len = time[0] }
+    if p.state == ENDED && p.len > 0 { p.pos = p.len }
+}
+
+fn Player.look(mut p: Player, id: u64) -> Playback needs { MediaApi } {
+    if !(std.os.target() is .Linux) { return Playback { state: FAILED } }
+    let .Some(g) = p.gst else { return Playback { state: FAILED } }
+    if !p.matches(id) { return Playback { state: FAILED } }
+    p.poll(g)
+    let frame: Option<Picture> = if p.out != 0 && p.state != LOADING && p.state != FAILED { p.frame(g) } else { .None }
+    Playback { state: p.state, pos: p.pos, len: p.len, frame }
+}

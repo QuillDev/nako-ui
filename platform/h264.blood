@@ -1,0 +1,129 @@
+/// H.264 packets only. No demuxer, URL handling or file access.
+namespace nako.platform
+
+struct Av {
+    codec: u64, alloc: u64, open: u64, free: u64, send: u64, receive: u64
+    packet: u64, prepare: u64, unref: u64, free_packet: u64, frame: u64, free_frame: u64, option: u64
+}
+
+priv fn load_av() -> Av needs { MediaApi } fails { NotFound } {
+    // The matching libavutil is two majors below each supported libavcodec.
+    let versions = [(c"libavcodec.so.62", c"libavutil.so.60"), (c"libavcodec.so.61", c"libavutil.so.59"),
+        (c"libavcodec.so.60", c"libavutil.so.58"), (c"libavcodec.so.59", c"libavutil.so.57"), (c"libavcodec.so.58", c"libavutil.so.56")]
+    for pair in versions {
+        let lib = MediaApi.load(pair.0, 2)
+        if lib == 0 { continue }
+        let util = MediaApi.load(pair.1, 2)
+        if util == 0 { break }
+        let codec = MediaApi.decoder(symbol(lib, c"avcodec_find_decoder")?, 27)
+        if codec == 0 { break }
+        let av = Av {
+            codec, alloc: symbol(lib, c"avcodec_alloc_context3")?, open: symbol(lib, c"avcodec_open2")?, free: symbol(lib, c"avcodec_free_context")?
+            send: symbol(lib, c"avcodec_send_packet")?, receive: symbol(lib, c"avcodec_receive_frame")?
+            packet: symbol(lib, c"av_packet_alloc")?, prepare: symbol(lib, c"av_new_packet")?, unref: symbol(lib, c"av_packet_unref")?, free_packet: symbol(lib, c"av_packet_free")?
+            frame: symbol(util, c"av_frame_alloc")?, free_frame: symbol(util, c"av_frame_free")?, option: symbol(util, c"av_opt_set")?
+        }
+        MediaApi.log_level(symbol(util, c"av_log_set_level")?, -8)
+        return av
+    }
+    fail NotFound {}
+}
+
+struct Decoder {
+    checked: bool = false, av: Option<Av> = .None
+    ctx: u64 = 0, packet: u64 = 0, frame: u64 = 0, w: u64 = 0, h: u64 = 0
+}
+
+fn Decoder.ready(mut d: Decoder) -> bool needs { MediaApi } {
+    if !d.checked && std.os.target() is .Linux {
+        d.checked = true
+        d.av = (try load_av()).ok()
+    }
+    d.av.is_some()
+}
+
+fn Decoder.close(mut d: Decoder) needs { MediaApi } {
+    let .Some(av) = d.av else { return }
+    let ctx = [d.ctx]
+    let packet = [d.packet]
+    let frame = [d.frame]
+    if d.ctx != 0 { MediaApi.destroy(av.free, mut ctx) }
+    if d.packet != 0 { MediaApi.destroy(av.free_packet, mut packet) }
+    if d.frame != 0 { MediaApi.destroy(av.free_frame, mut frame) }
+    d = Decoder { checked: true, av: .Some(av) }
+}
+
+fn Decoder.open(mut d: Decoder) -> bool needs { MediaApi } {
+    if !d.ready() { return false }
+    d.close()
+    let .Some(av) = d.av else { return false }
+    d.ctx = MediaApi.pointer(av.alloc, av.codec)
+    d.packet = MediaApi.alloc(av.packet)
+    d.frame = MediaApi.alloc(av.frame)
+    if d.ctx != 0 && d.packet != 0 && d.frame != 0 {
+        let _ = MediaApi.option(av.option, d.ctx, c"flags", c"low_delay", 0)
+        if MediaApi.start(av.open, d.ctx, av.codec, 0) == 0 { return true }
+    }
+    d.close()
+    false
+}
+
+fn Decoder.take(mut d: Decoder, data: [u8]) -> i32 needs { MediaApi } {
+    let .Some(av) = d.av else { return -1 }
+    if d.ctx == 0 || data.is_empty() || data.len() > 4_194_304 { return -1 }
+    if MediaApi.packet(av.prepare, d.packet, data.len().to_i32()) != 0 { return -1 }
+    // AVPacket starts with buf, pts, dts, data. av_new_packet also provides the required zero padding.
+    let _ = MediaApi.copy(word(d.packet + 24), data, data.len())
+    let sent = MediaApi.transfer(av.send, d.ctx, d.packet)
+    MediaApi.release(av.unref, d.packet)
+    if sent < 0 { return -1 }
+    d.w = 0
+    if MediaApi.transfer(av.receive, d.ctx, d.frame) != 0 { return 0 }
+    // AVFrame starts with 8 planes, 8 strides, extended_data, width, height, samples and format.
+    let info: [i32; 4] = [0; 4]
+    let _ = MediaApi.ints(mut info, d.frame + 104, 16)
+    if info[3] != 0 && info[3] != 12 { return -1 } // YUV420P or YUVJ420P
+    if info[0] <= 0 || info[0] > 4096 || info[1] <= 0 || info[1] > 4096 { return -1 }
+    d.w = info[0].to_u64(); d.h = info[1].to_u64()
+    1
+}
+
+priv fn scan(plane: u64, stride: i32, row: u64, mut line: [u8], n: u64) needs { MediaApi } {
+    let offset = stride.to_i64() * row.to_i64()
+    let src = if offset < 0 { plane - (-offset).to_u64() } else { plane + offset.to_u64() }
+    let _ = MediaApi.read(mut line, src, n)
+}
+
+priv fn channel(x: i32) -> u8 { std.num.clamp(x >> 8, 0, 255).to_u8() }
+
+/// Limited-range BT.601. Strides may be negative, and chroma rows cover two luma rows.
+fn Decoder.picture(d: Decoder) -> Option<Picture> needs { MediaApi } {
+    if d.w == 0 { return .None }
+    let planes: [u64; 3] = [0; 3]
+    let strides: [i32; 3] = [0; 3]
+    let _ = MediaApi.words(mut planes, d.frame, 24)
+    let _ = MediaApi.ints(mut strides, d.frame + 64, 12)
+    if planes[0] == 0 || planes[1] == 0 || planes[2] == 0 { return .None }
+    let rgba: Vec<u8> = Vec.filled(d.w * d.h * 4, 0u8)
+    let y: [u8; 4096] = [0; 4096]
+    let u: [u8; 2048] = [0; 2048]
+    let v: [u8; 2048] = [0; 2048]
+    for row in 0..d.h {
+        scan(planes[0], strides[0], row, mut y, d.w)
+        if row % 2 == 0 {
+            scan(planes[1], strides[1], row / 2, mut u, (d.w + 1) / 2)
+            scan(planes[2], strides[2], row / 2, mut v, (d.w + 1) / 2)
+        }
+        for x in 0..d.w {
+            let l = 298 * (y[x].to_i32() - 16) + 128
+            let cb = u[x / 2].to_i32() - 128
+            let cr = v[x / 2].to_i32() - 128
+            let i = (row * d.w + x) * 4
+            rgba[i] = channel(l + 409 * cr)
+            rgba[i + 1] = channel(l - 100 * cb - 208 * cr)
+            rgba[i + 2] = channel(l + 516 * cb)
+            rgba[i + 3] = 255
+        }
+    }
+    .Some(Picture { w: d.w.to_u32(), h: d.h.to_u32(), rgba })
+}

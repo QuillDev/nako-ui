@@ -1,0 +1,61 @@
+/// The only input to playbin is a seekable appsrc over these bytes. Its callbacks
+/// run on streaming threads and must never wait on the player's control lock.
+namespace nako.platform
+
+struct MediaSource { api: InputApi, data: Vec<u8>, at: u64 = 0 }
+
+priv fn source(key: u64) -> Option<MediaSource> needs { MediaApi } {
+    loop {
+        let claim = std.hot.try_box_claim<MediaSource>(key)
+        match move claim {
+            .Claimed(s) => return .Some(move s)
+            .Invalid => return .None
+            .Busy => { let _ = MediaApi.yield_cpu() }
+        }
+    }
+}
+
+@target(os: "linux")
+@c_fn("platform_media_setup")
+pub fn media_setup(_play: u64, src: u64, key: u64) {
+    provide { std.Unsafe } { provide { MediaApi } {
+        let .Some(s) = source(key) else { return }
+        let api = s.api
+        let size = s.data.len()
+        std.hot.box_put(key, move s)
+        // Random access, in bytes (appsrc's default format).
+        MediaApi.source_size(api.size, src, size.to_i64())
+        MediaApi.stream(api.stream, src, 2)
+        let _ = MediaApi.connect(api.connect, src, c"need-data", MediaApi.need().raw(), key, 0, 0)
+        let _ = MediaApi.connect(api.connect, src, c"seek-data", MediaApi.seek_data().raw(), key, 0, 0)
+    } }
+}
+
+@target(os: "linux")
+@c_fn("platform_media_seek")
+pub fn media_seek(_src: u64, at: u64, key: u64) -> i32 {
+    provide { std.Unsafe } { provide { MediaApi } {
+        let .Some(s) = source(key) else { return 0 }
+        let fits = at <= s.data.len()
+        if fits { s.at = at }
+        std.hot.box_put(key, move s)
+        if fits { 1 } else { 0 }
+    } }
+}
+
+@target(os: "linux")
+@c_fn("platform_media_need")
+pub fn media_need(src: u64, want: u32, key: u64) {
+    provide { std.Unsafe } { provide { MediaApi } {
+        let .Some(s) = source(key) else { return }
+        let api = s.api
+        let most = if want == 0 || want == 0xffffffff { 262144 } else { want.to_u64() }
+        let n = std.num.min(s.data.len() - s.at, most)
+        let buf = if n == 0 { 0 } else { MediaApi.buffer(api.buffer, s.data[s.at..s.at + n], n) }
+        s.at += n
+        std.hot.box_put(key, move s)
+        // push_buffer takes ownership. It can call back, so return the handle first.
+        if buf != 0 { let _ = MediaApi.transfer(api.push, src, buf) }
+        else { let _ = MediaApi.eos(api.eos, src) }
+    } }
+}
