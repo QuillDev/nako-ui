@@ -42,6 +42,8 @@ pub struct Gallery {
     pub is_dark: bool = false
     /// Where in ACCENTS the accent is. The first leaves the theme its own.
     pub accent: u64 = 0
+    pub picker: nako.ui.ColorPicker = nako.ui.ColorPicker {}
+    color: u32 = 0x2563eb
     pub is_dragging: bool = false
     pub side: nako.ui.Sidebar = nako.ui.Sidebar {}
     /// Where each of SECTIONS starts on the page.
@@ -68,7 +70,7 @@ pub fn Gallery.on(mut g: Gallery, msg: Msg) {
     match msg {
         Msg.Accent(index) => { g.accent = index }
         Msg.Level(value) => { g.level = value; g.over = "" }
-        Msg.Typed { key, text } => { if key == "search" { g.search = text.clone(); g.list.active = 0 } else { let label = if g.typed is .Some(own) { own.label.clone() } else { "" }; g.typed = .Some(nako.ui.Draft { key: key.clone(), label, text: text.clone(), was: "", problem: g.problem(key, text) }) } }
+        Msg.Typed { key, text } => { if key == "color" { g.picker.write(text) } else if key == "search" { g.search = text.clone(); g.list.active = 0 } else { let label = if g.typed is .Some(own) { own.label.clone() } else { "" }; g.typed = .Some(nako.ui.Draft { key: key.clone(), label, text: text.clone(), was: "", problem: g.problem(key, text) }) } }
         Msg.Pick { index } => { g.picked = index; g.over = "" }
         Msg.Sort { .. } => { g.is_down = !g.is_down }
         Msg.Press { what } => match what {
@@ -76,6 +78,8 @@ pub fn Gallery.on(mut g: Gallery, msg: Msg) {
             "no" => { g.is_yes = false }
             "list" | "dialog" | "drawer" => { g.over = what.clone(); g.list.seeks = true; g.search = "" }
             "levels" => { g.over = "levels" }
+            "color" => { g.picker = nako.ui.ColorPicker.new(g.color); g.over = "color" }
+            "apply" => { if g.picker.rgb() is .Some(rgb) { g.color = rgb; g.over = "" } }
             "close" => { g.over = "" }
             "light" => { g.is_dark = false }
             "dark" => { g.is_dark = true }
@@ -182,6 +186,9 @@ pub fn Gallery.compose(mut g: Gallery) {
     let from = fields.next(200.0)
     g.paper.dropdown(from, nako.ui.Dropdown { label: "Fruit", text: ROWS[g.picked].0.clone(), is_open: g.over == "list" }, press("list"))
 
+    let color = fields.next(146.0)
+    g.paper.dropdown(color, nako.ui.Dropdown { label: "Color", text: nako.ui.color_hex(g.color), swatch: .Some(g.color), is_open: g.over == "color" }, press("color"))
+
     let both = nako.ui.Row { at: page.next(300.0), gap: 40.0 }
     let half = (page.at.w - 40.0) / 2.0
     let left = both.next(half)
@@ -233,6 +240,10 @@ pub fn Gallery.compose(mut g: Gallery) {
     g.paper.scroll_bars(full, g.scroll)
     if g.selection is .Some(own) { if g.grid is .Some(grid) { g.paper.status(full, grid.totals(own.block())) } }
     if g.over == "dialog" { g.open_dialog() }
+    if g.over == "color" {
+        g.scroll.areas = []
+        g.paper.color_popup(full, color, "color", mut g.picker, nako.ui.ColorActions<Msg> { close: press("close"), apply: press("apply") })
+    }
 }
 
 /// The chart's points, with the ones being dragged where the pointer has put them.
@@ -304,6 +315,7 @@ pub fn Gallery.wheel(mut g: Gallery, x: f32, y: f32, dx: f32, dy: f32) -> bool {
 
 /// Presses on a cell select it, and dragging goes on from there. Buttons and fields take their own.
 pub fn Gallery.down(mut g: Gallery, x: f32, y: f32, extends: bool, is_finger: bool) -> bool {
+    if g.over == "color" { return g.picker.down(x, y) }
     if g.over.len() > 0 { return false }
     if g.in_forms { return !g.is_loading && g.zoom.down(x, y) }
     if !is_finger && g.side.down(x, g.window.w) { return true }
@@ -323,6 +335,7 @@ pub fn Gallery.down(mut g: Gallery, x: f32, y: f32, extends: bool, is_finger: bo
 pub fn Gallery.move_to(mut g: Gallery, x: f32, y: f32) {
     g.pointer_x = x
     g.pointer_y = y
+    if g.over == "color" { if x >= 0.0 && y >= 0.0 { let _ = g.picker.move_to(x, y) }; return }
     if g.in_forms { if x >= 0.0 && y >= 0.0 { let _ = g.zoom.move_to(x, y) }; return }
     g.list.has_moved = true
     if g.drag is .Some(own) { let next = own.clone(); next.move_to(x, y); g.drag = .Some(move next); return }
@@ -337,6 +350,7 @@ pub fn Gallery.move_to(mut g: Gallery, x: f32, y: f32) {
 
 /// Ends a drag.
 pub fn Gallery.up(mut g: Gallery) {
+    g.picker.up()
     g.zoom.up()
     g.is_dragging = false
     g.values = g.points()

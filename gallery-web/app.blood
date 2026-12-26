@@ -60,6 +60,6 @@ pub fn App.event(mut s: App, kind: u32, mods: u32, a: f32, b: f32, c: f32, d: f3
     s.point()
     if !used { return 0u32 }
     s.is_dirty = true
-    // A drag on the map owns the finger instead of scrolling the page.
-    if kind == nako.web.DOWN && s.g.zoom.grab is .Some(_) { 2u32 } else { 1u32 }
+    // A map or color drag owns the finger instead of scrolling the page.
+    if kind == nako.web.DOWN && (s.g.zoom.grab is .Some(_) || s.g.over == "color") { 2u32 } else { 1u32 }
 }

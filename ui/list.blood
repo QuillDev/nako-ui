@@ -14,6 +14,7 @@ pub struct Choice<Msg> {
     pub is_current: bool = false
     pub is_suggested: bool = false
     pub picture: Option<Picture> = .None
+    pub swatch: Option<u32> = .None
     /// A 24-point icon path, for a row without a picture.
     pub icon: str = ""
     /// How many lines its words take. `Paper.wrap_rows` works it out.
@@ -95,7 +96,7 @@ priv fn Choice.height<Msg>(one: Choice<Msg>, row_h: f32) -> f32 {
 pub fn Paper.wrap_rows<Msg>(p: Paper<Msg>, mut rows: Vec<Choice<Msg>>, w: f32) {
     for i in 0..rows.len() {
         let used = 62.0f32
-        if rows[i].picture is .Some(one) { used += one.size + 8.0 } else if rows[i].icon.len() > 0 { used += 24.0 }
+        if rows[i].picture is .Some(one) { used += one.size + 8.0 } else if rows[i].swatch.is_some() { used += 32.0 } else if rows[i].icon.len() > 0 { used += 24.0 }
         rows[i].lines = p.text.lines(rows[i].label, if rows[i].is_current { SEMIBOLD } else { REGULAR }, 14.0, w - used).len()
     }
 }
@@ -125,6 +126,7 @@ pub fn Paper.list<Msg: std.Clone>(mut p: Paper<Msg>, at: Spot, key: str, rows: [
     let moved = s.has_moved && p.is_pointed(at)
     let radius = if p.skin is .Some(skin) { skin.radius } else { 11.0f32 }
     let highlight: Option<Spot> = .None
+    let chips: Vec<(Spot, u32)> = []
     let y = at.y + 4.0 - scroll.y
     let group = ""
     for i in 0..rows.len() {
@@ -140,6 +142,9 @@ pub fn Paper.list<Msg: std.Clone>(mut p: Paper<Msg>, at: Spot, key: str, rows: [
             if one.picture is .Some(picture) {
                 p.picture(spot(x, y + (tall - picture.size) / 2.0, picture.size, picture.size), picture.sources, picture.letters)
                 x += picture.size + 8.0
+            } else if one.swatch is .Some(rgb) {
+                chips.push((spot(x, y + (tall - 24.0) / 2.0, 24.0, 24.0), rgb))
+                x += 32.0
             } else if one.icon.len() > 0 { p.icon(spot(x, y + (tall - 16.0) / 2.0, 16.0, 16.0), one.icon, INK); x += 24.0 }
             let face = if one.is_current && look.marks_current { SEMIBOLD } else { REGULAR }
             let room = own.x + own.w - x - 34.0
@@ -160,6 +165,7 @@ pub fn Paper.list<Msg: std.Clone>(mut p: Paper<Msg>, at: Spot, key: str, rows: [
     }
     // A later row can take the highlight. Blocks still paint behind the words.
     if highlight is .Some(one) { p.block(one, if p.skin.is_some() { HOVER } else { FILL }, radius) }
+    for (chip, rgb) in chips { p.swatch(chip, rgb) }
     s.has_moved = false
     p.follows_pointer = true
 }

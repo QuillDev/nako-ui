@@ -59,7 +59,7 @@ Components for Blood apps, black and white, drawn by the app itself. The same co
 
 </details>
 
-- `ui`: the components: buttons, segments, navs, fields, dropdown, searchable list, data grid, line charts, detail card, modals, confirmations, form rows, color swatches, switches, badges, toasts, pan and zoom, drawer, sidebar, tooltip, scrolling, rows and columns. Each can draw itself while it loads.
+- `ui`: the components: buttons, segments, navs, fields, dropdown, searchable list, data grid, line charts, detail card, modals, confirmations, form rows, color swatches, a color picker, switches, badges, toasts, pan and zoom, drawer, sidebar, tooltip, scrolling, rows and columns. Each can draw itself while it loads.
 - `web`: the browser host: keys, clipboard, touch, links and downloads
 - `gallery`: every component with made-up data, shared by `gallery-web` and the desktop examples in [Nako Native](https://github.com/QuillDev/nako-native)
 - `example`: a small browser app that splits a bill
