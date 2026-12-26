@@ -9,6 +9,8 @@ pub struct Choice<Msg> {
     pub msg: Msg
     pub group: str = ""
     pub keywords: str = ""
+    /// A second, searchable line under the label.
+    pub detail: str = ""
     pub is_current: bool = false
     pub is_suggested: bool = false
     pub picture: Option<Picture> = .None
@@ -49,11 +51,16 @@ pub fn match_score(query: str, label: str, keywords: str) -> f64 {
     if name == wanted { 1.0 } else if name.starts_with(wanted) { 0.8 } else if starts { 0.6 } else if inside { 0.4 } else { 0.2 }
 }
 
+priv fn Choice.score<Msg>(one: Choice<Msg>, query: str) -> f64 {
+    if one.detail.is_empty() { return match_score(query, one.label, one.keywords) }
+    match_score(query, one.label, "${one.detail} ${one.keywords}")
+}
+
 /// Keeps the rows that match, the best first in each group, and the group with the best row first.
 pub fn narrow<Msg: std.Clone>(all: [Choice<Msg>], query: str, only_suggested: bool) -> Vec<Choice<Msg>> {
     let typed = query.trim().len() > 0
     if !typed && !only_suggested { return [one.clone() for one in all] }
-    let scores: Vec<f64> = [if typed { match_score(query, one.label, one.keywords) } else if one.is_suggested { 1.0 } else { 0.0 } for one in all]
+    let scores: Vec<f64> = [if typed { one.score(query) } else if one.is_suggested { 1.0 } else { 0.0 } for one in all]
     let groups: Vec<(str, f64)> = []
     for i in 0..all.len() {
         if scores[i] == 0.0 { continue }
@@ -75,11 +82,14 @@ pub fn row_top<Msg>(rows: [Choice<Msg>], index: u64, row_h: f32) -> f32 {
     for i in 0..rows.len() {
         if rows[i].group != group { group = rows[i].group.clone(); y += 28.0 }
         if i == index { return y }
-        y += row_tall(rows[i].lines, row_h)
+        y += rows[i].height(row_h)
     }
     y
 }
-priv fn row_tall(lines: u64, row_h: f32) -> f32 { row_h + (std.num.max(lines, 1) - 1).to_f32() * 20.0 }
+priv fn Choice.height<Msg>(one: Choice<Msg>, row_h: f32) -> f32 {
+    let extra = if one.detail.is_empty() { 0.0f32 } else { 20.0f32 }
+    row_h + (std.num.max(one.lines, 1) - 1).to_f32() * 20.0 + extra
+}
 
 /// Lets long rows go over more lines in a list this wide, instead of being cut.
 pub fn Paper.wrap_rows<Msg>(p: Paper<Msg>, mut rows: Vec<Choice<Msg>>, w: f32) {
@@ -105,7 +115,7 @@ pub fn Paper.list<Msg: std.Clone>(mut p: Paper<Msg>, at: Spot, key: str, rows: [
     if s.active >= rows.len() + look.extra { s.active = 0 }
     if s.follows && s.active < rows.len() {
         s.follows = false
-        let tall = row_tall(rows[s.active].lines, row_h)
+        let tall = rows[s.active].height(row_h)
         let (now, top) = (scrolls.offset(key), row_top(rows, s.active, row_h))
         if top - 28.0 < now.y { scrolls.set(key, Offset { x: 0.0, y: std.f32.max(0.0, top - 28.0) }) } else if top + tall + 8.0 > now.y + at.h { scrolls.set(key, Offset { x: 0.0, y: top + tall + 8.0 - at.h }) }
     }
@@ -113,13 +123,14 @@ pub fn Paper.list<Msg: std.Clone>(mut p: Paper<Msg>, at: Spot, key: str, rows: [
     p.open(at)
     if rows.len() == 0 { p.write(spot(at.x, at.y + 24.0, at.w, 20.0), "No matches", Type { size: 14.0, align: .Center }) }
     let moved = s.has_moved && p.is_pointed(at)
+    let radius = if p.skin is .Some(skin) { skin.radius } else { 11.0f32 }
     let highlight: Option<Spot> = .None
     let y = at.y + 4.0 - scroll.y
     let group = ""
     for i in 0..rows.len() {
         let one = rows[i]
         if one.group != group { group = one.group.clone(); p.write(spot(at.x + 12.0, y, at.w, 28.0), group, Type { size: 12.0, face: MEDIUM, ink: GREY }); y += 28.0 }
-        let tall = row_tall(one.lines, row_h)
+        let tall = one.height(row_h)
         let own = spot(at.x + 4.0, y, at.w - 8.0, tall)
         // The pointer only picks a row out once it moves, so opening a list under it changes nothing.
         if moved && own.has(p.pointer_x, p.pointer_y) { s.active = i }
@@ -132,14 +143,23 @@ pub fn Paper.list<Msg: std.Clone>(mut p: Paper<Msg>, at: Spot, key: str, rows: [
             } else if one.icon.len() > 0 { p.icon(spot(x, y + (tall - 16.0) / 2.0, 16.0, 16.0), one.icon, INK); x += 24.0 }
             let face = if one.is_current && look.marks_current { SEMIBOLD } else { REGULAR }
             let room = own.x + own.w - x - 34.0
-            if one.lines > 1 { let _ = p.paragraph(x, y + (tall - one.lines.to_f32() * 20.0) / 2.0, room, one.label, Type { size: 14.0, face }, 20.0) } else { let text = p.short(one.label, 14.0, face, room); p.write(spot(x, y, own.w, tall), text, Type { size: 14.0, face }) }
+            let label_h = std.num.max(1, one.lines).to_f32() * 20.0
+            let top = y + (tall - label_h) / 2.0
+            if !one.detail.is_empty() {
+                top -= 10.0
+                let note = p.short(one.detail, 14.0, REGULAR, room)
+                p.write(spot(x, top + label_h, room, 20.0), note, Type { size: 14.0, ink: GREY })
+            }
+            if one.lines > 1 { let _ = p.paragraph(x, top, room, one.label, Type { size: 14.0, face }, 20.0) }
+            else { p.write(spot(x, top, room, 20.0), p.short(one.label, 14.0, face, room), Type { size: 14.0, face }) }
             if one.is_current { p.icon(spot(own.x + own.w - 26.0, y + (tall - 16.0) / 2.0, 16.0, 16.0), TICK, ACCENT) }
-            p.press(own, one.label, 11.0, one.is_current, .None, one.msg.clone())
+            let name = if one.detail.is_empty() { one.label.clone() } else { "${one.label} · ${one.detail}" }
+            p.press(own, name, radius, one.is_current, .None, one.msg.clone())
         }
         y += tall
     }
     // A later row can take the highlight. Blocks still paint behind the words.
-    if highlight is .Some(one) { p.block(one, FILL, 11.0) }
+    if highlight is .Some(one) { p.block(one, if p.skin.is_some() { HOVER } else { FILL }, radius) }
     s.has_moved = false
     p.follows_pointer = true
 }
