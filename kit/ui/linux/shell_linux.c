@@ -1,12 +1,7 @@
-// In-process native Linux shell dispatcher for ui (pkg/ui/linux/shell_linux.c), the counterpart
-// of mac/shell_mac.m behind the same entry points. Owns the generation-tagged handle table,
-// coalescing event inbox, wake pipe, shared XKB key decoding, scale snapping, headless runner,
-// and public blood_linux_* / blood_ui_* entry points; delegates protocol specifics to
-// wayland_linux.c (Wayland xdg-shell + text-input-v3) and x11_linux.c (XCB + RandR).
+// Native Linux handles, wake pipes, locking and window calls. ui.linux supplies input and sizing.
 #define _POSIX_C_SOURCE 200809L
 #include "ui_linux.h"
 #include "../ui_ime.h"
-#include "../ui_inbox.h"
 
 #if UI_LINUX_HAS_SHELL
 UI_LINUX_DEP_LIB("wayland-client");
@@ -25,7 +20,6 @@ UI_LINUX_DEP_LIB("xcb-randr");
 #ifndef UI_LINUX_A11Y_ENABLED
 #define UI_LINUX_A11Y_ENABLED 0
 #endif
-#include "../ui_clips.h"
 #include "../ui_host_table.h"
 #include "../ui_shell_core.h"
 
@@ -33,16 +27,6 @@ UI_LINUX_DEP_LIB("xcb-randr");
 #define UI_LINUX_SHELL_UNITY 1
 #endif
 #include "shell_linux.h"
-
-_Static_assert(EV_TICK == UI_INBOX_EV_TICK, "EV_TICK must match UI_INBOX_EV_TICK");
-_Static_assert(EV_RESIZE == UI_INBOX_EV_RESIZE, "EV_RESIZE must match UI_INBOX_EV_RESIZE");
-_Static_assert(EV_MOVE == UI_INBOX_EV_MOVE, "EV_MOVE must match UI_INBOX_EV_MOVE");
-_Static_assert(EV_DOWN == UI_INBOX_EV_DOWN, "EV_DOWN must match UI_INBOX_EV_DOWN");
-_Static_assert(EV_UP == UI_INBOX_EV_UP, "EV_UP must match UI_INBOX_EV_UP");
-_Static_assert(EV_SCROLL == UI_INBOX_EV_SCROLL, "EV_SCROLL must match UI_INBOX_EV_SCROLL");
-_Static_assert(EV_KEY == UI_INBOX_EV_KEY, "EV_KEY must match UI_INBOX_EV_KEY");
-_Static_assert(EV_TEXT == UI_INBOX_EV_TEXT, "EV_TEXT must match UI_INBOX_EV_TEXT");
-_Static_assert(EV_QUIT == UI_INBOX_EV_QUIT, "EV_QUIT must match UI_INBOX_EV_QUIT");
 
 static UiHostTable g_shells = UI_HOST_TABLE_INIT;
 
@@ -100,10 +84,10 @@ static bool linux_is_resize_synthetic(uint64_t host, const LinuxShell *s) {
 // Caller holds s->mu.
 static void linux_patch_synthetic_resize_locked(uint64_t host, LinuxShell *s) {
     if (!s || !linux_is_resize_synthetic(host, s)) return;
-    for (uint32_t idx = s->head; idx != s->tail; idx = (idx + 1u) % INBOX_CAP) {
-        if (s->inbox[idx].kind == EV_RESIZE && s->inbox[idx].mods == 0u) {
-            s->inbox[idx].a = (int32_t)(s->w_pt * 16u);
-            s->inbox[idx].b = (int32_t)(s->h_pt * 16u);
+    for (uint32_t idx = s->queue.head; idx != s->queue.tail; idx = (idx + 1u) % INBOX_CAP) {
+        if (s->queue.ring[idx].kind == EV_RESIZE && s->queue.ring[idx].mods == 0u) {
+            s->queue.ring[idx].a = (int32_t)(s->w_pt * 16u);
+            s->queue.ring[idx].b = (int32_t)(s->h_pt * 16u);
             break;
         }
     }
@@ -155,64 +139,10 @@ UI_LINUX_INTERNAL uint64_t mono_ns(void) {
     return (uint64_t)ts.tv_sec * 1000000000uLL + (uint64_t)ts.tv_nsec;
 }
 
-static bool push_core_locked(LinuxShell *s, HostEvent ev) {
-    if (s->head != s->tail) {
-        uint32_t last = (s->tail + INBOX_CAP - 1u) % INBOX_CAP;
-        HostEvent *prev = &s->inbox[last];
-        if (ev.kind == EV_RESIZE && prev->kind == EV_RESIZE && prev->mods == ev.mods) {
-            prev->a = ev.a;
-            prev->b = ev.b;
-            prev->t_ns = ev.t_ns;
-#if UI_LINUX_HAS_SHELL
-            if (ev.mods == 0u) linux_clear_resize_synthetic(s);
-#endif
-            return true;
-        }
-        if (ev.kind == EV_MOVE && prev->kind == EV_MOVE && prev->mods == ev.mods) {
-            prev->a = ev.a;
-            prev->b = ev.b;
-            prev->t_ns = ev.t_ns;
-            return true;
-        }
-        if (ev.kind == EV_TICK
-            && prev->kind == EV_TICK && prev->mods == ev.mods && prev->a == ev.a && prev->b == ev.b) {
-            prev->t_ns = ev.t_ns;
-            return true;
-        }
-    }
-    uint32_t next = (s->tail + 1u) % INBOX_CAP;
-    if (next == s->head) {
-        if (ev.kind == EV_QUIT) return false;
-        if (!ui_inbox_is_never_drop(ev.kind)) return false;
-        if (!ui_inbox_evict_one(s->inbox, INBOX_CAP, s->head, &s->tail)) return false;
-        next = (s->tail + 1u) % INBOX_CAP;
-    }
-    s->inbox[s->tail] = ev;
-    s->tail = next;
-#if UI_LINUX_HAS_SHELL
-    if (ev.kind == EV_RESIZE && ev.mods == 0u) linux_clear_resize_synthetic(s);
-#endif
-    return true;
-}
-
 static bool push_locked(LinuxShell *s, HostEvent ev) {
-    if (ev.kind == EV_QUIT) {
-        if (!s->quit_pending && push_core_locked(s, ev)) return true;
-        ui_inbox_latch_quit(&s->quit_pending, &s->quit_pending_mods, &s->quit_pending_ns, ev.mods, ev.t_ns);
-        return true;
-    }
-    return push_core_locked(s, ev);
-}
-
-static bool flush_quit_locked(LinuxShell *s) {
-    if (!s->quit_pending) return false;
-    if (push_core_locked(s, (HostEvent){ .kind = EV_QUIT, .mods = s->quit_pending_mods, .t_ns = s->quit_pending_ns })) {
-        s->quit_pending = false;
-        s->quit_pending_mods = 0u;
-        s->quit_pending_ns = 0uLL;
-        return true;
-    }
-    return false;
+    if (!blood_linux_enqueue(&s->queue, &ev)) return false;
+    if (ev.kind == EV_RESIZE && ev.mods == 0u) linux_clear_resize_synthetic(s);
+    return true;
 }
 
 static void push(LinuxShell *s, HostEvent ev) {
@@ -279,22 +209,18 @@ UI_LINUX_INTERNAL void set_focus(LinuxShell *s, bool on) {
     push(s, (HostEvent){ .kind = on ? EV_FOCUS : EV_BLUR, .t_ns = mono_ns() });
 }
 
-UI_LINUX_INTERNAL int32_t clamp_fp16(double v) {
-    if (!isfinite(v)) return 0;
-    double scaled = v * 16.0;
-    if (scaled < -160000000.0) return -160000000;
-    if (scaled > 160000000.0) return 160000000;
-    return (int32_t)llround(scaled);
-}
-
 UI_LINUX_INTERNAL void push_point(LinuxShell *s, uint32_t kind, double x_pt, double y_pt) {
-    push(s, (HostEvent){ .kind = kind, .a = clamp_fp16(x_pt), .b = clamp_fp16(y_pt), .t_ns = mono_ns() });
+    HostEvent ev;
+    blood_linux_point(kind, 0, x_pt, y_pt, mono_ns(), &ev);
+    push(s, ev);
 }
 
 UI_LINUX_INTERNAL void push_button(LinuxShell *s, uint32_t kind, uint32_t button, double x_pt, double y_pt) {
     s->ptr_x = x_pt;
     s->ptr_y = y_pt;
-    push(s, (HostEvent){ .kind = kind, .mods = button << BUTTON_SHIFT, .a = clamp_fp16(x_pt), .b = clamp_fp16(y_pt), .t_ns = mono_ns() });
+    HostEvent ev;
+    blood_linux_point(kind, button, x_pt, y_pt, mono_ns(), &ev);
+    push(s, ev);
 }
 
 // Forgets the list a drop left, and the one still arriving.
@@ -333,60 +259,8 @@ UI_LINUX_INTERNAL float effective_scale(const LinuxShell *s) {
     return bs * ui_scale_of(s);
 }
 
-static uint32_t gpu_px_for_pt(uint32_t pt, float es) {
-    float f = roundf((float)pt * es);
-    if (!(f >= 1.0f)) return 1u;
-    if (f > 8192.0f) return 8192u;
-    return (uint32_t)f;
-}
-
-// Snap a logical extent so the renderer's roundf(pt * es) pixel count stays divisible by Wayland's
-// integer wl_surface buffer_scale (preventing fatal WL_SURFACE_ERROR_INVALID_SIZE).
-static uint32_t snap_pt_for_buffer_scale(uint32_t pt, float es, uint32_t bs) {
-    if (pt < 1u) pt = 1u;
-    if (pt > 16384u) pt = 16384u;
-    if (bs <= 1u || gpu_px_for_pt(pt, es) % bs == 0u) return pt;
-    for (uint32_t d = 1u; d <= bs * 4u; d++) {
-        if (pt <= 16384u - d && gpu_px_for_pt(pt + d, es) % bs == 0u) return pt + d;
-        if (pt > d && gpu_px_for_pt(pt - d, es) % bs == 0u) return pt - d;
-    }
-    return pt;
-}
-
-static void compute_wayland_gpu_dims(
-    uint32_t w_pt, uint32_t h_pt, float es, uint32_t comp_ver, float out_scale,
-    uint32_t *gw_out, uint32_t *gh_out, float *es_out, int32_t *bs_out
-) {
-    uint32_t gw = w_pt < 1u ? 1u : (w_pt > 16384u ? 16384u : w_pt);
-    uint32_t gh = h_pt < 1u ? 1u : (h_pt > 16384u ? 16384u : h_pt);
-    float out_es = es;
-    float px_scale = (isfinite(es) && es >= 0.25f) ? es : 1.0f;
-    int32_t want_bs = (comp_ver >= 3u && out_scale >= 1.0f) ? (int32_t)out_scale : 1;
-    if (want_bs < 1) want_bs = 1;
-    if (want_bs > 4) want_bs = 4;
-    if (want_bs > 1) {
-        uint32_t ubs = (uint32_t)want_bs;
-        gw = snap_pt_for_buffer_scale(gw, px_scale, ubs);
-        gh = snap_pt_for_buffer_scale(gh, px_scale, ubs);
-        if (gpu_px_for_pt(gw, px_scale) % ubs != 0u || gpu_px_for_pt(gh, px_scale) % ubs != 0u) {
-            // Near-integer fractional ui_scale (e.g. 1.015x) or 8192 % 3 != 0 can lack a nearby
-            // multiple; fall back to exact integer buffer_scale so swapchain px is always divisible
-            // by want_bs without resizing the Wayland surface by 2x.
-            uint32_t max_pt = 8192u / ubs;
-            gw = w_pt < 1u ? 1u : (w_pt > max_pt ? max_pt : w_pt);
-            gh = h_pt < 1u ? 1u : (h_pt > max_pt ? max_pt : h_pt);
-            out_es = (float)want_bs;
-        }
-    }
-    *gw_out = gw;
-    *gh_out = gh;
-    *es_out = out_es;
-    *bs_out = want_bs;
-}
-
 static void wayland_gpu_dims(LinuxShell *s, float es, uint32_t *gw_out, uint32_t *gh_out, float *es_out) {
-    int32_t want_bs = 1;
-    compute_wayland_gpu_dims(s->w_pt, s->h_pt, es, s->wl_comp_ver, s->scale, gw_out, gh_out, es_out, &want_bs);
+    int32_t want_bs = blood_linux_wayland_size(s->w_pt, s->h_pt, es, s->wl_comp_ver, s->scale, gw_out, gh_out, es_out);
     if (s->wl_surf && s->wl_comp_ver >= 3u && s->wl_buffer_scale != want_bs) {
         wl_surface_set_buffer_scale(s->wl_surf, want_bs);
         s->wl_buffer_scale = want_bs;
@@ -418,8 +292,8 @@ UI_LINUX_INTERNAL void ui_linux_request_repaint(LinuxShell *s) {
     ui_gpu_show_again(s->gpu);
     pthread_mutex_lock(&s->mu);
     if (!atomic_load_explicit(&s->dead, memory_order_acquire) && ui_shell_core_is_visible(&s->core)) {
-        wake = !s->repaint_pending && s->w_pt > 0u && s->h_pt > 0u;
-        s->repaint_pending = true;
+        wake = !s->queue.repaint && s->w_pt > 0u && s->h_pt > 0u;
+        s->queue.repaint = true;
     }
     pthread_mutex_unlock(&s->mu);
     if (wake) signal_wake(s);
@@ -472,42 +346,6 @@ UI_LINUX_INTERNAL void shell_die(LinuxShell *s) {
     pthread_mutex_unlock(&s->mu);
 }
 
-// The HostEvent key code of a named key (pkg/ui/shell_core.blood's mac_key reads the same table):
-// Tab 9, Enter 13, Escape 27, Backspace 127, Space 32, arrows 0xF700..0xF703, function keys
-// 0xF704..0xF70F (F1..F12), and navigation/edit keys 0xF728..0xF72D (Delete, Home, End, PageUp,
-// PageDown); 0 for any other key.
-static int32_t named_key_code(xkb_keysym_t sym) {
-    switch (sym) {
-        case XKB_KEY_Tab: case XKB_KEY_ISO_Left_Tab: return 9;
-        case XKB_KEY_Return: case XKB_KEY_KP_Enter: return 13;
-        case XKB_KEY_Escape: return 27;
-        case XKB_KEY_BackSpace: return 127;
-        case XKB_KEY_space: return 32;
-        case XKB_KEY_Up: return 0xF700;
-        case XKB_KEY_Down: return 0xF701;
-        case XKB_KEY_Left: return 0xF702;
-        case XKB_KEY_Right: return 0xF703;
-        case XKB_KEY_F1:  return UI_KEY_F1;
-        case XKB_KEY_F2:  return UI_KEY_F2;
-        case XKB_KEY_F3:  return UI_KEY_F3;
-        case XKB_KEY_F4:  return UI_KEY_F4;
-        case XKB_KEY_F5:  return UI_KEY_F5;
-        case XKB_KEY_F6:  return UI_KEY_F6;
-        case XKB_KEY_F7:  return UI_KEY_F7;
-        case XKB_KEY_F8:  return UI_KEY_F8;
-        case XKB_KEY_F9:  return UI_KEY_F9;
-        case XKB_KEY_F10: return UI_KEY_F10;
-        case XKB_KEY_F11: return UI_KEY_F11;
-        case XKB_KEY_F12: return UI_KEY_F12;
-        case XKB_KEY_Delete: case XKB_KEY_KP_Delete: return 0xF728;
-        case XKB_KEY_Home: case XKB_KEY_KP_Home: return 0xF729;
-        case XKB_KEY_End: case XKB_KEY_KP_End: return 0xF72B;
-        case XKB_KEY_Page_Up: case XKB_KEY_KP_Page_Up: return 0xF72C;
-        case XKB_KEY_Page_Down: case XKB_KEY_KP_Page_Down: return 0xF72D;
-        default: return 0;
-    }
-}
-
 UI_LINUX_INTERNAL uint32_t xkb_mods(struct xkb_state *st) {
     uint32_t m = 0;
     if (xkb_state_mod_name_is_active(st, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0) m |= MOD_PRIMARY;
@@ -519,38 +357,12 @@ UI_LINUX_INTERNAL uint32_t xkb_mods(struct xkb_state *st) {
 
 static uint64_t toggle_fullscreen(LinuxShell *s);
 
-static inline uint32_t linux_key_event_mods(uint32_t mods, bool is_repeat) {
-    return is_repeat ? (mods | MOD_REPEAT) : mods;
-}
-
-// One resolved keysym (with its Unicode scalar for plain text, or 0) as a HostEvent.
 UI_LINUX_INTERNAL void key_down_sym_repeat(LinuxShell *s, xkb_keysym_t sym, uint32_t text_ch, bool is_repeat) {
     if (!s->xkb_st) return;
-    uint32_t mods = xkb_mods(s->xkb_st);
-    uint32_t ev_mods = linux_key_event_mods(mods, is_repeat);
-    uint64_t ts = mono_ns();
-    int32_t named = named_key_code(sym);
-    // The chords the shell owns, as the Mac's menu bar owns Quit and Enter Full Screen, run here
-    // and nowhere else.
-    bool primary = (mods & MOD_PRIMARY) != 0;
-    if (primary && (mods & MOD_SUPER) == 0 && (sym == XKB_KEY_q || sym == XKB_KEY_Q)) {
-        push(s, (HostEvent){ .kind = EV_QUIT, .t_ns = ts });
-    } else if ((sym == XKB_KEY_F11 && mods == 0u) || ((mods & (MOD_PRIMARY | MOD_SUPER)) == (MOD_PRIMARY | MOD_SUPER) && (sym == XKB_KEY_f || sym == XKB_KEY_F))) {
+    HostEvent ev = {0};
+    if (blood_linux_key(sym, xkb_keysym_to_utf32(sym), text_ch, xkb_mods(s->xkb_st), is_repeat, mono_ns(), &ev)) {
         (void)toggle_fullscreen(s);
-    } else if (named != 0) {
-        push(s, (HostEvent){ .kind = EV_KEY, .mods = ev_mods, .a = named, .t_ns = ts });
-    } else if ((mods & (MOD_PRIMARY | MOD_SUPER)) != 0) {
-        // Ctrl or Super chords name the key as pressed, lowercase, so Ctrl+K is 'k' with or without Shift.
-        uint32_t ch = xkb_keysym_to_utf32(sym);
-        if (ch >= 'A' && ch <= 'Z') ch += 32u;
-        if (ch >= 32u && ch < 0xF700u) push(s, (HostEvent){ .kind = EV_KEY, .mods = ev_mods, .a = (int32_t)ch, .t_ns = ts });
-    } else {
-        // Typed text: the character with Shift and Alt applied; a key that types nothing is not text.
-        uint32_t ch = text_ch;
-        if (ch >= 32u && ch != 127u && (ch < 0xD800u || ch > 0xDFFFu) && (ch < 0xF700u || ch > 0xF8FFu) && ch <= 0x10FFFFu) {
-            push(s, (HostEvent){ .kind = EV_TEXT, .mods = ev_mods, .b = (int32_t)ch, .t_ns = ts });
-        }
-    }
+    } else if (ev.kind) push(s, ev);
 }
 
 // One pressed key (an xkb keycode) as the HostEvent the Mac host would send for it.
@@ -739,28 +551,6 @@ uint64_t blood_linux_open_kind(uint64_t w, uint64_t h, const uint8_t *title, uin
     return handle;
 }
 
-// One generic headless input script, so a window proves itself with no screen: a move to the
-// centre, Tab, Space, Right, Down, a typed 'a' and Ctrl+Super+F, then 120 Hz ticks until
-// script_len events have run, and a quit. The Mac host runs the same script.
-static uint64_t headless_next_event(LinuxShell *s, HostEvent *ev_buf) {
-    HostEvent ev;
-    memset(&ev, 0, sizeof(ev));
-    ev.t_ns = 1000000000uLL + (uint64_t)s->script_step * TICK_NS;
-    int step = s->script_step++;
-    switch (step) {
-        case 0: ev.kind = EV_MOVE; ev.a = (int32_t)(s->w_pt * 8u); ev.b = (int32_t)(s->h_pt * 8u); break;
-        case 1: ev.kind = EV_KEY; ev.a = 9; break;
-        case 2: ev.kind = EV_KEY; ev.a = 32; break;
-        case 3: ev.kind = EV_KEY; ev.a = 0xF703; break;
-        case 4: ev.kind = EV_KEY; ev.a = 0xF701; break;
-        case 5: ev.kind = EV_TEXT; ev.b = 'a'; break;
-        case 6: ev.kind = EV_KEY; ev.mods = MOD_PRIMARY | MOD_SUPER; ev.a = 'f'; break;
-        default: ev.kind = step < s->script_len ? EV_TICK : EV_QUIT; break;
-    }
-    ev_buf[0] = ev;
-    return 1;
-}
-
 static int ms_until(uint64_t when, uint64_t now) {
     if (when <= now) return 0;
     uint64_t ms = (when - now + 999999uLL) / 1000000uLL;
@@ -776,65 +566,11 @@ static void sleep_or_wake(LinuxShell *s, int timeout) {
     }
 }
 
-static inline uint64_t linux_finish_drain_repaint(
-    bool *pending, bool dead, bool visible, uint32_t w_pt, uint32_t h_pt,
-    bool ring_empty, HostEvent *ev_buf, uint64_t written, uint64_t ev_cap, uint64_t now_ns
-) {
-    if (!pending || !*pending) return written;
-    if (dead || w_pt == 0u || h_pt == 0u) {
-        *pending = false;
-        return written;
-    }
-    if (!ev_buf && written > 0u) return written;
-    int32_t cur_a = (int32_t)(w_pt * 16u);
-    int32_t cur_b = (int32_t)(h_pt * 16u);
-    bool have_resize = false;
-    if (ev_buf) {
-        for (uint64_t i = 0u; i < written; i++) {
-            if (ev_buf[i].kind == EV_RESIZE) {
-                ev_buf[i].a = cur_a;
-                ev_buf[i].b = cur_b;
-                have_resize = true;
-            }
-        }
-    }
-    if (ring_empty) {
-        if (have_resize || !visible) {
-            *pending = false;
-        } else if (ev_buf && written < ev_cap) {
-            ev_buf[written++] = (HostEvent){
-                .kind = EV_RESIZE,
-                .a = cur_a,
-                .b = cur_b,
-                .t_ns = now_ns,
-            };
-            *pending = false;
-        }
-    }
-    return written;
-}
-
 static uint64_t drain_inbox(LinuxShell *s, HostEvent *ev_buf, uint64_t ev_cap) {
-    uint64_t written = 0;
     pthread_mutex_lock(&s->mu);
-    (void)flush_quit_locked(s);
-    while (s->head != s->tail && written < ev_cap) {
-        HostEvent popped = s->inbox[s->head];
-        if (popped.kind == EV_RESIZE && popped.mods == 0u) linux_clear_resize_synthetic(s);
-        ev_buf[written++] = popped;
-        s->head = (s->head + 1u) % INBOX_CAP;
-    }
-    written = ui_inbox_finish_drain_quit(&s->quit_pending, &s->quit_pending_mods, &s->quit_pending_ns, s->head, s->tail, ev_buf, written, ev_cap);
-    if (s->quit_pending) (void)flush_quit_locked(s);
-    if (s->repaint_pending) {
-        written = linux_finish_drain_repaint(
-            &s->repaint_pending,
-            atomic_load_explicit(&s->dead, memory_order_acquire),
-            ui_shell_core_is_visible(&s->core),
-            s->w_pt, s->h_pt, s->head == s->tail,
-            ev_buf, written, ev_cap, mono_ns()
-        );
-    }
+    uint64_t written = blood_linux_drain(&s->queue, ev_buf, ev_cap, s->w_pt, s->h_pt,
+        atomic_load_explicit(&s->dead, memory_order_acquire), ui_shell_core_is_visible(&s->core), mono_ns());
+    if (s->queue.drained_resize) linux_clear_resize_synthetic(s);
     pthread_mutex_unlock(&s->mu);
     return written;
 }
@@ -856,8 +592,8 @@ uint64_t blood_linux_post_event(uint64_t host, uint64_t kind, uint64_t mods, int
 static bool holds_for_tick(LinuxShell *s, bool drive_ticks, uint64_t now) {
     if (!drive_ticks || now >= s->next_tick_ns || !ui_gpu_on_cpu(s->gpu)) return false;
     pthread_mutex_lock(&s->mu);
-    bool hold = s->head != s->tail && !s->quit_pending && !s->repaint_pending;
-    for (uint32_t i = s->head; hold && i != s->tail; i = (i + 1u) % INBOX_CAP) hold = s->inbox[i].kind == EV_SCROLL || s->inbox[i].kind == EV_MOVE;
+    bool hold = s->queue.head != s->queue.tail && !s->queue.pending && !s->queue.repaint;
+    for (uint32_t i = s->queue.head; hold && i != s->queue.tail; i = (i + 1u) % INBOX_CAP) hold = s->queue.ring[i].kind == EV_SCROLL || s->queue.ring[i].kind == EV_MOVE;
     pthread_mutex_unlock(&s->mu);
     return hold;
 }
@@ -868,9 +604,12 @@ uint64_t blood_linux_poll(uint64_t host, uint64_t wait_ms, HostEvent *ev_buf, ui
     if (s->kind == UI_SURFACE_HEADLESS) {
         pthread_mutex_lock(&s->mu);
         bool custom = s->custom_headless;
-        bool empty = s->head == s->tail && !s->quit_pending;
+        bool empty = s->queue.head == s->queue.tail && !s->queue.pending;
         pthread_mutex_unlock(&s->mu);
-        if (!custom) return headless_next_event(s, ev_buf);
+        if (!custom) {
+            blood_linux_script(s->script_step++, s->script_len, s->w_pt, s->h_pt, ev_buf);
+            return 1;
+        }
         if (ui_shell_core_is_closing(&s->core)) return 0;
         if (empty && wait_ms > 0) {
             sleep_or_wake(s, wait_ms > 2000u ? 2000 : (int)wait_ms);
@@ -888,8 +627,8 @@ uint64_t blood_linux_poll(uint64_t host, uint64_t wait_ms, HostEvent *ev_buf, ui
     uint64_t now = mono_ns();
     pthread_mutex_lock(&s->mu);
     bool is_dead = atomic_load_explicit(&s->dead, memory_order_acquire);
-    bool repaint_ready = s->repaint_pending && !is_dead && ui_shell_core_is_visible(&s->core) && s->w_pt > 0u && s->h_pt > 0u;
-    bool empty = s->head == s->tail && !s->quit_pending && !repaint_ready;
+    bool repaint_ready = s->queue.repaint && !is_dead && ui_shell_core_is_visible(&s->core) && s->w_pt > 0u && s->h_pt > 0u;
+    bool empty = s->queue.head == s->queue.tail && !s->queue.pending && !repaint_ready;
     bool drive_ticks = linux_live_drive_ticks(s->animating, s->live_frame_limit, s->live_quit_sent, !ui_shell_core_is_visible(&s->core), is_dead);
     pthread_mutex_unlock(&s->mu);
     if (drive_ticks && s->next_tick_ns == 0uLL) s->next_tick_ns = now;
@@ -946,487 +685,7 @@ wait:
     return drain_inbox(s, ev_buf, ev_cap);
 }
 
-// Lower `IconRun` entries into centered `TextRun`s (face 0) reusing per-shell scratch buffers.
-// `UI_CAP_ICONS` stays unset because full-color BGRA8 icon atlasing and `blood_ui_evict_icon` are
-// not implemented yet; this keeps SF Symbols, file icons, and emoji visible on Linux without adding
-// a private PUA face slot.
-typedef struct LinuxIconMap {
-    const char *name;
-    const char *utf8; // Standard Unicode glyph covered by system sans / DejaVu Sans
-} LinuxIconMap;
-
-static const LinuxIconMap k_linux_icon_map[] = {
-    { "star",                       "\xE2\x98\x86" }, // ☆
-    { "star.fill",                  "\xE2\x98\x85" }, // ★
-    { "folder",                     "\xE2\x96\xA1" }, // □
-    { "folder.fill",                "\xE2\x96\xA0" }, // ■
-    { "doc",                        "\xE2\x96\xA1" }, // □
-    { "doc.fill",                   "\xE2\x96\xA0" }, // ■
-    { "doc.text",                   "\xE2\x96\xA1" }, // □
-    { "doc.on.doc",                 "\xE2\x96\xA1" }, // □
-    { "arrow.up",                   "\xE2\x86\x91" }, // ↑
-    { "arrow.down",                 "\xE2\x86\x93" }, // ↓
-    { "arrow.left",                 "\xE2\x86\x90" }, // ←
-    { "arrow.right",                "\xE2\x86\x92" }, // →
-    { "arrow.clockwise",            "\xE2\x86\xBB" }, // ↻
-    { "arrow.counterclockwise",     "\xE2\x86\xBA" }, // ↺
-    { "arrow.up.message.fill",      "\xE2\x86\x91" }, // ↑
-    { "arrow.down.circle",          "\xE2\x86\x93" }, // ↓
-    { "chevron.up",                 "\xE2\x96\xB4" }, // ▴
-    { "chevron.down",               "\xE2\x96\xBE" }, // ▾
-    { "chevron.left",               "\xE2\x97\x82" }, // ◂
-    { "chevron.right",              "\xE2\x96\xB8" }, // ▸
-    { "chevron.down.square.fill",   "\xE2\x96\xBE" }, // ▾
-    { "chevron.right.square.fill",  "\xE2\x96\xB8" }, // ▸
-    { "plus",                       "+" },
-    { "plus.circle",                "+" },
-    { "plus.circle.fill",           "+" },
-    { "minus",                      "-" },
-    { "minus.circle",               "-" },
-    { "xmark",                      "\xC3\x97" },     // ×
-    { "xmark.circle",               "\xC3\x97" },     // ×
-    { "xmark.circle.fill",          "\xC3\x97" },     // ×
-    { "checkmark",                  "\xE2\x9C\x93" }, // ✓
-    { "checkmark.circle",           "\xE2\x9C\x93" }, // ✓
-    { "checkmark.circle.fill",      "\xE2\x9C\x93" }, // ✓
-    { "magnifyingglass",            "?" },
-    { "gear",                       "\xE2\x9A\x99" }, // ⚙
-    { "gearshape",                  "\xE2\x9A\x99" }, // ⚙
-    { "gearshape.fill",             "\xE2\x9A\x99" }, // ⚙
-    { "trash",                      "\xC3\x97" },     // ×
-    { "trash.fill",                 "\xC3\x97" },     // ×
-    { "pencil",                     "\xE2\x9C\x8E" }, // ✎
-    { "square.and.pencil",          "\xE2\x9C\x8E" }, // ✎
-    { "paperplane",                 "\xE2\x96\xB8" }, // ▸
-    { "paperplane.fill",            "\xE2\x96\xB8" }, // ▸
-    { "bell",                       "!" },
-    { "bell.fill",                  "!" },
-    { "sparkles",                   "*" },
-    { "bolt",                       "\xE2\x9A\xA1" }, // ⚡
-    { "bolt.fill",                  "\xE2\x9A\xA1" }, // ⚡
-    { "flame",                      "*" },
-    { "flame.fill",                 "*" },
-    { "pin",                        "\xE2\x97\x86" }, // ◆
-    { "pin.fill",                   "\xE2\x97\x86" }, // ◆
-    { "slider.horizontal.3",        "\xE2\x89\xA1" }, // ≡
-    { "rectangle.split.2x1.fill",   "\xE2\x97\xAB" }, // ◫
-    { "text.alignleft",             "\xE2\x98\xB0" }, // ☰
-    { "message",                    "\xE2\x80\xA2" }, // •
-    { "message.fill",               "\xE2\x80\xA2" }, // •
-    { "bubble.left",                "\xE2\x80\xA2" }, // •
-    { "bubble.left.fill",           "\xE2\x80\xA2" }, // •
-    { "info.circle",                "\xE2\x84\xB9" }, // ℹ
-    { "exclamationmark.triangle",   "\xE2\x9A\xA0" }, // ⚠
-    { "play.fill",                  "\xE2\x96\xB6" }, // ▶
-    { "pause.fill",                 "=" },
-    { "stop.fill",                  "\xE2\x96\xA0" }, // ■
-    { "ellipsis",                   "\xE2\x80\xA6" }, // …
-    { "line.3.horizontal",          "\xE2\x98\xB0" }, // ☰
-    { "sidebar.left",               "\xE2\x97\xAB" }, // ◫
-    { "terminal",                   ">" },
-    { "terminal.fill",              ">" },
-    { "lock",                       "\xE2\x80\xA2" }, // •
-    { "lock.fill",                  "\xE2\x80\xA2" }, // •
-    { "eye",                        "o" },
-    { "eye.slash",                  "-" },
-    { "link",                       "#" },
-    { "globe",                      "o" },
-    { "clock",                      "o" },
-    { "calendar",                   "#" },
-    { "person",                     "o" },
-    { "person.fill",                "o" },
-    { "house",                      "^" },
-    { "house.fill",                 "^" },
-    { "square.and.arrow.up",        "^" },
-    { "tray",                       "=" },
-};
-
-static void *linux_ensure_buf(void *ptr, size_t *cap, size_t need, size_t elem_size) {
-    if (need <= *cap) return ptr;
-    if (need > SIZE_MAX / elem_size) return NULL;
-    size_t next = *cap ? *cap : 16u;
-    while (next < need) {
-        if (next > SIZE_MAX / 2u) { next = need; break; }
-        next *= 2u;
-    }
-    if (next > SIZE_MAX / elem_size) next = need;
-    void *grown = realloc(ptr, next * elem_size);
-    if (!grown) return NULL;
-    *cap = next;
-    return grown;
-}
-
-static bool linux_icon_is_folder(const uint8_t *name, uint32_t len) {
-    if (len == 6u && memcmp(name, "folder", 6u) == 0) return true;
-    return len > 0u && (name[len - 1u] == '/' || name[len - 1u] == '\\');
-}
-
-static bool linux_utf8_valid(const uint8_t *s, size_t len) {
-    return ui_utf8_clamp(s, len, len) == len;
-}
-
-static bool linux_is_ascii_keycap(const uint8_t *s, size_t len) {
-    if (!s || len < 4u) return false;
-    bool base = (s[0] == '#' || s[0] == '*' || (s[0] >= '0' && s[0] <= '9'));
-    if (!base) return false;
-    if (len == 4u) return s[1] == 0xE2u && s[2] == 0x83u && s[3] == 0xA3u; // [0-9#*] + U+20E3
-    if (len == 7u) return s[1] == 0xEFu && s[2] == 0xB8u && s[3] == 0x8Fu
-                       && s[4] == 0xE2u && s[5] == 0x83u && s[6] == 0xA3u; // [0-9#*] + VS16 + U+20E3
-    return false;
-}
-
-static bool linux_caller_run_valid(const TextRun *tr, const uint8_t *text_bytes, uint64_t text_len, uint32_t orig_cn) {
-    if (tr->size_milli == 0u || tr->rgba[3] == 0u) return false;
-    if (!isfinite(tr->rect[0]) || !isfinite(tr->rect[1]) || !isfinite(tr->rect[2]) || !isfinite(tr->rect[3])) return false;
-    if (!(tr->rect[2] > 1.0f) || !(tr->rect[3] > 1.0f)) return false;
-    if (tr->byte_len == 0u || !text_bytes || (uint64_t)tr->byte_off + (uint64_t)tr->byte_len > text_len) return false;
-    if ((tr->align & UI_RUN_CLIP_INDEX) != 0u) {
-        uint32_t ref_ix = 0u;
-        memcpy(&ref_ix, &tr->clip, sizeof(ref_ix));
-        bool banded = (tr->align & UI_RUN_BANDED) != 0u;
-        if (!(banded && ref_ix == UI_NO_CLIP) && ref_ix >= orig_cn) return false;
-    }
-    return true;
-}
-
-static const char *linux_lookup_symbol(const uint8_t *name, uint32_t len) {
-    size_t n = sizeof(k_linux_icon_map) / sizeof(k_linux_icon_map[0]);
-    for (size_t i = 0u; i < n; i++) {
-        size_t kl = strlen(k_linux_icon_map[i].name);
-        if (kl == (size_t)len && memcmp(k_linux_icon_map[i].name, name, kl) == 0) {
-            return k_linux_icon_map[i].utf8;
-        }
-    }
-    return "\xE2\x80\xA2"; // • neutral fallback for unmapped SF Symbols
-}
-
-static uint16_t linux_pack_size_milli(float pt) {
-    if (!(pt >= 1.0f)) pt = 1.0f;
-    if (pt > 4095.9375f) pt = 4095.9375f;
-    long sm = lroundf(pt * 16.0f);
-    if (sm < 1L) sm = 1L;
-    if (sm > (long)UINT16_MAX) sm = (long)UINT16_MAX;
-    return (uint16_t)sm;
-}
-
-typedef struct LinuxOobFilter {
-    QuadInst   *quads;
-    TriInst    *tris;
-    ImageInst  *images;
-    StrokeInst *strokes;
-} LinuxOobFilter;
-
-static void linux_oob_filter_free(LinuxOobFilter *f) {
-    free(f->quads);
-    free(f->tris);
-    free(f->images);
-    free(f->strokes);
-}
-
-// Only called when synthesized banded-icon clips expanded `eff_cn` past `orig_cn`.
-// Zero copies on valid frames; on malformed frames with OOB clip indices in [orig_cn, eff_cn),
-// drops the OOB entries into temporary buffers (or returns false on OOM to drop synthesized clips).
-static bool linux_filter_oob_caller_clips(
-    uint32_t orig_cn,
-    const QuadInst **quads, uint32_t *qn,
-    const TriInst **tris, uint32_t *tn,
-    const ImageInst **images, uint32_t *in_n,
-    const StrokeInst **strokes, uint32_t *sn,
-    LinuxOobFilter *owned
-) {
-    if (*quads && *qn > 0u) {
-        uint32_t keep = 0u;
-        for (uint32_t i = 0u; i < *qn; i++) if (inst_clip_ok((*quads)[i].flags, orig_cn)) keep++;
-        if (keep < *qn) {
-            if (keep > 0u) {
-                owned->quads = (QuadInst *)malloc((size_t)keep * sizeof(QuadInst));
-                if (!owned->quads) return false;
-                uint32_t w = 0u;
-                for (uint32_t i = 0u; i < *qn; i++) if (inst_clip_ok((*quads)[i].flags, orig_cn)) owned->quads[w++] = (*quads)[i];
-                *quads = owned->quads;
-            }
-            *qn = keep;
-        }
-    }
-    if (*tris && *tn > 0u) {
-        uint32_t keep = 0u;
-        for (uint32_t i = 0u; i < *tn; i++) if (clip_ok((*tris)[i].meta[0], orig_cn)) keep++;
-        if (keep < *tn) {
-            if (keep > 0u) {
-                owned->tris = (TriInst *)malloc((size_t)keep * sizeof(TriInst));
-                if (!owned->tris) return false;
-                uint32_t w = 0u;
-                for (uint32_t i = 0u; i < *tn; i++) if (clip_ok((*tris)[i].meta[0], orig_cn)) owned->tris[w++] = (*tris)[i];
-                *tris = owned->tris;
-            }
-            *tn = keep;
-        }
-    }
-    if (*images && *in_n > 0u) {
-        uint32_t keep = 0u;
-        for (uint32_t i = 0u; i < *in_n; i++) if (inst_clip_ok((*images)[i].flags, orig_cn)) keep++;
-        if (keep < *in_n) {
-            if (keep > 0u) {
-                owned->images = (ImageInst *)malloc((size_t)keep * sizeof(ImageInst));
-                if (!owned->images) return false;
-                uint32_t w = 0u;
-                for (uint32_t i = 0u; i < *in_n; i++) if (inst_clip_ok((*images)[i].flags, orig_cn)) owned->images[w++] = (*images)[i];
-                *images = owned->images;
-            }
-            *in_n = keep;
-        }
-    }
-    if (*strokes && *sn > 0u) {
-        uint32_t keep = 0u;
-        for (uint32_t i = 0u; i < *sn; i++) if (clip_ok((*strokes)[i].meta[0], orig_cn)) keep++;
-        if (keep < *sn) {
-            if (keep > 0u) {
-                owned->strokes = (StrokeInst *)malloc((size_t)keep * sizeof(StrokeInst));
-                if (!owned->strokes) return false;
-                uint32_t w = 0u;
-                for (uint32_t i = 0u; i < *sn; i++) if (clip_ok((*strokes)[i].meta[0], orig_cn)) owned->strokes[w++] = (*strokes)[i];
-                *strokes = owned->strokes;
-            }
-            *sn = keep;
-        }
-    }
-    return true;
-}
-
-static void linux_lower_icons(
-    LinuxShell *s,
-    const IconRun *icons, uint64_t icon_count,
-    const TextRun *runs, uint32_t rn,
-    const uint8_t *text_bytes, uint64_t text_len,
-    const ClipRect *clips, uint32_t cn,
-    const QuadInst **eff_quads, uint32_t *eff_qn,
-    const TriInst **eff_tris, uint32_t *eff_tn,
-    const ImageInst **eff_images, uint32_t *eff_in,
-    const StrokeInst **eff_strokes, uint32_t *eff_sn,
-    const TextRun **eff_runs, uint32_t *eff_rn,
-    const uint8_t **eff_text, uint64_t *eff_tlen,
-    const ClipRect **eff_clips, uint32_t *eff_cn,
-    uint32_t *out_ic_prefix,
-    LinuxOobFilter *oob_owned
-) {
-    if (!s || !icons || icon_count == 0uLL) return;
-    if (!text_bytes && text_len > 0uLL) text_len = 0uLL;
-    if (text_len > (uint64_t)SIZE_MAX) return;
-    uint32_t in_n = (uint32_t)(icon_count < (uint64_t)UINT32_MAX ? icon_count : (uint64_t)UINT32_MAX);
-    float scale = effective_scale(s);
-    UiText *txt = ui_gpu_text(s->gpu);
-    bool copied_text = false;
-    bool copied_clips = false;
-    uint32_t ic_out = 0u;
-    size_t out_tlen = (size_t)text_len;
-    uint32_t orig_cn = (clips && cn > 0u) ? (cn < UI_CLIP_CAP ? cn : UI_CLIP_CAP) : 0u;
-    uint32_t out_cn = orig_cn;
-    uint32_t caller_rn = (runs && rn > 0u) ? rn : 0u;
-    uint32_t caller_res = 0u;
-    for (uint32_t i = 0u; i < caller_rn && caller_res < UI_CLIP_CAP; i++) {
-        if (linux_caller_run_valid(&runs[i], text_bytes, text_len, orig_cn)) caller_res++;
-    }
-
-    for (uint32_t i = 0u; i < in_n; i++) {
-        // Stop once even a single 0-clip lowered icon would displace a valid caller TextRun.
-        if ((uint64_t)out_cn + (uint64_t)ic_out + (uint64_t)caller_res + 1uLL > (uint64_t)UI_CLIP_CAP) break;
-        const IconRun *ic = &icons[i];
-        uint8_t base_kind = ic->kind & UI_ICON_KIND_MASK;
-        if (base_kind == UI_ICON_PREWARM || ic->rgba[3] == 0u) continue;
-        if (ic->byte_len == 0u || !text_bytes || (uint64_t)ic->byte_off + (uint64_t)ic->byte_len > text_len) continue;
-        if (!isfinite(ic->rect[0]) || !isfinite(ic->rect[1]) ||
-            !isfinite(ic->rect[2]) || !isfinite(ic->rect[3])) continue;
-        if (!(ic->rect[2] > 1.0f) || !(ic->rect[3] > 1.0f)) continue;
-
-        TextRun tr;
-        memset(&tr, 0, sizeof(tr));
-        tr.rect = ic->rect;
-        tr.align = 1u | UI_RUN_TRIM_CAP | (((ic->kind & UI_ICON_OVERLAY) != 0u) ? UI_RUN_OVERLAY : 0u);
-
-        // Validate clip and draw band without committing out_cn until all allocations succeed.
-        bool clip_indexed = (ic->kind & UI_ICON_CLIP_INDEX) != 0u;
-        uint32_t band = ui_icon_band(ic);
-        bool need_synth_clip = false;
-        uint32_t reuse_synth_slot = UI_NO_CLIP;
-        if (clip_indexed) {
-            uint32_t ref_ix = 0u;
-            memcpy(&ref_ix, &ic->clip, sizeof(ref_ix));
-            // Reject every indexed icon with ref_ix >= orig_cn (including UI_NO_CLIP).
-            if (ref_ix >= orig_cn) continue;
-            tr.align |= (uint8_t)(UI_RUN_CLIP_INDEX | (band != 0u ? UI_RUN_BANDED : 0u));
-            memcpy(&tr.clip, &ref_ix, sizeof(ref_ix));
-            memcpy((uint8_t *)&tr.clip + sizeof(uint32_t), &band, sizeof(band));
-        } else {
-            bool has_clip = (ic->clip[0] != 0.0f || ic->clip[1] != 0.0f ||
-                             ic->clip[2] != 0.0f || ic->clip[3] != 0.0f);
-            if (has_clip) {
-                if (!isfinite(ic->clip[0]) || !isfinite(ic->clip[1]) ||
-                    !isfinite(ic->clip[2]) || !isfinite(ic->clip[3]) ||
-                    !(ic->clip[2] > 0.0f) || !(ic->clip[3] > 0.0f)) continue;
-            }
-            if (band != 0u) {
-                if (has_clip) {
-                    if (copied_clips && out_cn > orig_cn) {
-                        uint32_t scan_lo = (out_cn - orig_cn > 64u) ? (out_cn - 64u) : orig_cn;
-                        for (uint32_t k = out_cn; k > scan_lo; k--) {
-                            uint32_t idx = k - 1u;
-                            if (s->icon_clips[idx].rect[0] == ic->clip[0] && s->icon_clips[idx].rect[1] == ic->clip[1] &&
-                                s->icon_clips[idx].rect[2] == ic->clip[2] && s->icon_clips[idx].rect[3] == ic->clip[3]) {
-                                reuse_synth_slot = idx;
-                                break;
-                            }
-                        }
-                    }
-                    if (reuse_synth_slot != UI_NO_CLIP) {
-                        tr.align |= (uint8_t)(UI_RUN_CLIP_INDEX | UI_RUN_BANDED);
-                        memcpy(&tr.clip, &reuse_synth_slot, sizeof(reuse_synth_slot));
-                        memcpy((uint8_t *)&tr.clip + sizeof(uint32_t), &band, sizeof(band));
-                    } else {
-                        need_synth_clip = true;
-                    }
-                } else {
-                    uint32_t none = UI_NO_CLIP;
-                    tr.align |= (uint8_t)(UI_RUN_CLIP_INDEX | UI_RUN_BANDED);
-                    memcpy(&tr.clip, &none, sizeof(none));
-                    memcpy((uint8_t *)&tr.clip + sizeof(uint32_t), &band, sizeof(band));
-                }
-            } else {
-                tr.clip = ic->clip;
-            }
-        }
-
-        if ((uint64_t)out_cn + (uint64_t)ic_out + (uint64_t)caller_res + (need_synth_clip ? 2uLL : 1uLL) > (uint64_t)UI_CLIP_CAP) {
-            continue;
-        }
-
-        // Native-tinted file/emoji/multicolor icons encode rgb=(0,0,0) with alpha; use theme ink.
-        memcpy(tr.rgba, ic->rgba, 4u);
-        bool native_tint = (base_kind == UI_ICON_FILE || base_kind == UI_ICON_EMOJI ||
-                            (ic->weight & UI_ICON_MULTICOLOR) != 0u);
-        if (native_tint && tr.rgba[0] == 0u && tr.rgba[1] == 0u && tr.rgba[2] == 0u) {
-            uint8_t ink = s->theme_light ? 28u : 235u;
-            tr.rgba[0] = ink; tr.rgba[1] = ink; tr.rgba[2] = ink;
-        }
-
-        const uint8_t *name = text_bytes + ic->byte_off;
-        const char *glyph = NULL;
-        bool passthrough = (base_kind == UI_ICON_EMOJI)
-                        || (base_kind == UI_ICON_SYMBOL && ((name[0] & 0x80u) != 0u || linux_is_ascii_keycap(name, ic->byte_len)));
-        if (passthrough) {
-            if (!linux_utf8_valid(name, ic->byte_len)) continue;
-            tr.byte_off = ic->byte_off;
-            tr.byte_len = ic->byte_len;
-        } else if (base_kind == UI_ICON_FILE) {
-            glyph = linux_icon_is_folder(name, ic->byte_len) ? "\xE2\x96\xA0" : "\xE2\x96\xA1";
-        } else {
-            glyph = linux_lookup_symbol(name, ic->byte_len);
-        }
-        tr.face = 0u;
-
-        // File and emoji icons ignore size_milli (matching macOS). Symbol icons clamp explicit
-        // size_milli to 0.95*side, and glyphs are fitted against actual shaped advance so wide
-        // emoji/VS16/keycap sequences never ellipsize while narrow symbols keep their full size.
-        float side = fminf(ic->rect[2], ic->rect[3]);
-        float pt;
-        if (base_kind == UI_ICON_SYMBOL && ic->size_milli != 0u) {
-            float cap_pt = fmaxf(side * 0.95f, 1.0f);
-            float req_pt = (float)ic->size_milli / 16.0f;
-            pt = req_pt < cap_pt ? req_pt : cap_pt;
-        } else {
-            pt = side * ((base_kind == UI_ICON_EMOJI) ? 0.65f : 0.8f);
-        }
-        if (txt && side > 1.0f) {
-            const uint8_t *gb = glyph ? (const uint8_t *)glyph : name;
-            uint64_t gl_m = glyph ? (uint64_t)strlen(glyph) : (uint64_t)ic->byte_len;
-            float fit_pt = pt < 1.0f ? 1.0f : (pt > 4095.9375f ? 4095.9375f : pt);
-            float adv = ui_text_measure(txt, scale, gb, gl_m, fit_pt, 0u, NULL, 0u);
-            if (isfinite(adv) && adv > side) pt = fit_pt * (side * 0.96f) / adv;
-        }
-        tr.size_milli = linux_pack_size_milli(pt);
-
-        size_t gl = glyph ? strlen(glyph) : 0u;
-        if (ic_out == UINT32_MAX || (gl > 0u && out_tlen > (size_t)UINT32_MAX - gl)) break;
-
-        TextRun *nr = (TextRun *)linux_ensure_buf(s->icon_runs, &s->icon_runs_cap, (size_t)ic_out + 1u, sizeof(TextRun));
-        if (!nr) break;
-        s->icon_runs = nr;
-
-        if (gl > 0u) {
-            uint8_t *nt = (uint8_t *)linux_ensure_buf(s->icon_text, &s->icon_text_cap, out_tlen + gl, 1u);
-            if (!nt) break;
-            s->icon_text = nt;
-        }
-
-        if (need_synth_clip) {
-            ClipRect *nc = (ClipRect *)linux_ensure_buf(s->icon_clips, &s->icon_clips_cap, (size_t)out_cn + 1u, sizeof(ClipRect));
-            if (!nc) break;
-            s->icon_clips = nc;
-            if (!copied_clips) {
-                if (clips && orig_cn > 0u) memcpy(s->icon_clips, clips, (size_t)orig_cn * sizeof(ClipRect));
-                copied_clips = true;
-            }
-            uint32_t slot = out_cn++;
-            s->icon_clips[slot] = (ClipRect){ .rect = ic->clip, .radii = { 0.0f, 0.0f, 0.0f, 0.0f } };
-            tr.align |= (uint8_t)(UI_RUN_CLIP_INDEX | UI_RUN_BANDED);
-            memcpy(&tr.clip, &slot, sizeof(slot));
-            memcpy((uint8_t *)&tr.clip + sizeof(uint32_t), &band, sizeof(band));
-        }
-
-        if (gl > 0u) {
-            if (!copied_text) {
-                if (text_bytes && text_len > 0uLL) memcpy(s->icon_text, text_bytes, (size_t)text_len);
-                copied_text = true;
-            }
-            memcpy(s->icon_text + out_tlen, glyph, gl);
-            tr.byte_off = (uint32_t)out_tlen;
-            tr.byte_len = (uint32_t)gl;
-            out_tlen += gl;
-        }
-        s->icon_runs[ic_out++] = tr;
-    }
-
-    if (ic_out == 0u) return;
-    uint32_t lowered_count = ic_out;
-
-    // Place lowered icon runs ahead of caller TextRuns (RANK_ICON < RANK_GLYPH) while validating
-    // caller runs against the original text_len and orig_cn so OOB runs cannot alias appended data.
-    if (caller_rn > UINT32_MAX - ic_out) return;
-    if (caller_rn > 0u) {
-        TextRun *nr = (TextRun *)linux_ensure_buf(s->icon_runs, &s->icon_runs_cap, (size_t)ic_out + (size_t)caller_rn, sizeof(TextRun));
-        if (!nr) return;
-        s->icon_runs = nr;
-        for (uint32_t i = 0u; i < caller_rn; i++) {
-            if (!linux_caller_run_valid(&runs[i], text_bytes, text_len, orig_cn)) continue;
-            s->icon_runs[ic_out++] = runs[i];
-        }
-    }
-
-    *eff_runs = s->icon_runs;
-    *eff_rn = ic_out;
-    if (out_ic_prefix) *out_ic_prefix = lowered_count;
-    if (copied_text) {
-        *eff_text = s->icon_text;
-        *eff_tlen = (uint64_t)out_tlen;
-    }
-    if (copied_clips && out_cn > orig_cn) {
-        const QuadInst *fq = *eff_quads; uint32_t fqn = *eff_qn;
-        const TriInst *ft = *eff_tris; uint32_t ftn = *eff_tn;
-        const ImageInst *fi = *eff_images; uint32_t fin = *eff_in;
-        const StrokeInst *fs = *eff_strokes; uint32_t fsn = *eff_sn;
-        if (linux_filter_oob_caller_clips(orig_cn, &fq, &fqn, &ft, &ftn, &fi, &fin, &fs, &fsn, oob_owned)) {
-            *eff_quads = fq; *eff_qn = fqn;
-            *eff_tris = ft; *eff_tn = ftn;
-            *eff_images = fi; *eff_in = fin;
-            *eff_strokes = fs; *eff_sn = fsn;
-            *eff_clips = s->icon_clips;
-            *eff_cn = out_cn;
-        } else {
-            linux_oob_filter_free(oob_owned);
-            memset(oob_owned, 0, sizeof(*oob_owned));
-        }
-    }
-}
-// Every slice is lent for this call only: ui_gpu_render copies them, and keeps no pointer.
+// Every slice is lent for this call only: ui_gpu_render_scene consumes them, and keeps no pointer.
 static uint64_t present_scene(
     const TriInst *tris, uint64_t tri_count,
     const IconRun *icons, uint64_t icon_count,
@@ -1477,32 +736,9 @@ static uint64_t present_scene(
     uint32_t sn = (uint32_t)(stroke_count < UINT32_MAX ? stroke_count : UINT32_MAX);
     uint32_t in = (uint32_t)(image_count < UINT32_MAX ? image_count : UINT32_MAX);
     uint32_t cn = (uint32_t)(clip_count < UINT32_MAX ? clip_count : UINT32_MAX);
-    const QuadInst *eff_quads = quads; uint32_t eff_qn = qn;
-    const TriInst *eff_tris = tris; uint32_t eff_tn = tn;
-    const ImageInst *eff_images = images; uint32_t eff_in = in;
-    const StrokeInst *eff_strokes = strokes; uint32_t eff_sn = sn;
-    const TextRun *eff_runs = runs; uint32_t eff_rn = rn;
-    const uint8_t *eff_text = text_bytes; uint64_t eff_tlen = text_len;
-    const ClipRect *eff_clips = clips; uint32_t eff_cn = cn;
-    uint32_t ic_prefix = 0u;
-    LinuxOobFilter oob_owned;
-    memset(&oob_owned, 0, sizeof(oob_owned));
-    if (icons && icon_count > 0uLL) {
-        linux_lower_icons(
-            s, icons, icon_count,
-            runs, rn, text_bytes, text_len, clips, cn,
-            &eff_quads, &eff_qn, &eff_tris, &eff_tn,
-            &eff_images, &eff_in, &eff_strokes, &eff_sn,
-            &eff_runs, &eff_rn, &eff_text, &eff_tlen,
-            &eff_clips, &eff_cn, &ic_prefix, &oob_owned
-        );
-    }
-    ui_gpu_set_icon_run_prefix(s->gpu, ic_prefix);
-    uint64_t us = ui_gpu_render_scene(
-        s->gpu, eff_tris, eff_tn, eff_quads, eff_qn, eff_runs, eff_rn, eff_text, eff_tlen,
-        eff_strokes, eff_sn, eff_images, eff_in, eff_clips, eff_cn, (float)sidebar_w_milli / 256.0f
-    );
-    linux_oob_filter_free(&oob_owned);
+    uint32_t ic = (uint32_t)(icon_count < UINT32_MAX ? icon_count : UINT32_MAX);
+    uint64_t us = ui_gpu_render_scene(s->gpu, tris, tn, quads, qn, icons, ic, runs, rn, text_bytes, text_len,
+        strokes, sn, images, in, clips, cn, (float)sidebar_w_milli / 256.0f, effective_scale(s), s->theme_light);
     // No frame, no commit: the compositor will never answer this request.
     if ((us == 0 || ui_gpu_skipped(s->gpu)) && s->kind == UI_SURFACE_WAYLAND) wayland_drop_frame(s);
     if (s->kind == UI_SURFACE_WAYLAND && wl_display_flush(s->wl_dpy) < 0 && errno != EAGAIN) {
@@ -1669,9 +905,6 @@ static void destroy_shell(LinuxShell *s, bool save_png) {
         }
     }
     pthread_mutex_unlock(&g_linux_slot_mu);
-    free(s->icon_runs);
-    free(s->icon_text);
-    free(s->icon_clips);
     if (s->mu_init) pthread_mutex_destroy(&s->mu);
     free(s);
 }
@@ -1754,23 +987,8 @@ uint64_t blood_ui_adopt(uint64_t host) {
     s->ti_preedit_pend_len = 0u;
     s->ti_commit_pend_len = 0u;
 #endif
-    bool had_pending = s->quit_pending;
-    uint32_t saved_mods = s->quit_pending_mods;
-    uint64_t saved_ns = s->quit_pending_ns;
-    s->quit_pending = false;
-    s->quit_pending_mods = 0u;
-    s->quit_pending_ns = 0uLL;
-    for (uint32_t src = s->head; src != s->tail; src = (src + 1u) % INBOX_CAP) {
-        if (s->inbox[src].kind == EV_QUIT) {
-            ui_inbox_latch_quit(&s->quit_pending, &s->quit_pending_mods, &s->quit_pending_ns, s->inbox[src].mods, s->inbox[src].t_ns);
-        }
-    }
-    if (had_pending) {
-        ui_inbox_latch_quit(&s->quit_pending, &s->quit_pending_mods, &s->quit_pending_ns, saved_mods, saved_ns);
-    }
-    s->tail = s->head;
+    blood_linux_adopt_inbox(&s->queue);
     linux_set_resize_synthetic(host, s, false);
-    (void)flush_quit_locked(s);
     uint64_t ts = mono_ns();
     bool resize_queued = push_locked(s, (HostEvent){
         .kind = EV_RESIZE,

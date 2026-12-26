@@ -1,0 +1,85 @@
+namespace linux_host
+
+extern service Text {
+    fn begin(font: u64) = "ui_text_begin_frame";
+    fn measure(font: u64, scale: f32, bytes: [u8], pt: f32, weight: u32, family: [u8]) -> f32 = "ui_text_measure";
+    fn shape(font: u64, run: ui.engine.TextRun, one: u32, text: [u8], overlay: bool, @ptr mut glyphs: [gfx.GlyphInst], start: u32, cap: u32,
+        @ptr mut clips: [ui.engine.ClipRect], mut count: u32, limit: u32, original: u32) -> u32 = "ui_text_shape";
+    fn dirty(font: u64, mut lo: u32, mut hi: u32) -> bool = "ui_text_take_dirty";
+    fn colored(font: u64, mut lo: u32, mut hi: u32) -> bool = "ui_text_take_colors";
+    fn atlas(font: u64) -> u64 = "ui_text_atlas";
+    fn colors(font: u64) -> u64 = "ui_text_colors";
+    fn copy(@ptr mut dst: [u8], src: u64, n: u64) -> u64 = "memcpy";
+}
+
+struct Sheet {
+    glyphs: Vec<gfx.GlyphInst>
+    keys: Vec<u32>
+    clips: Vec<ui.engine.ClipRect>
+    images: Vec<ui.engine.ImageInst> = []
+    n: u64 = 0
+    count: u32 = 0
+}
+
+fn Sheet.new() -> Sheet {
+    let z = std.simd.f16x2.splat(0.0)
+    let blank = gfx.GlyphInst { pos: std.simd.f32x2.splat(0.0), size: z, uv_pos: z, uv_size: z, color: std.simd.f16x4.splat(0.0), clip_ix: 0 }
+    Sheet {
+        glyphs: Vec.filled(gfx.MOST_GLYPHS, blank), keys: Vec.filled(gfx.MOST_GLYPHS, 0),
+        clips: Vec.filled(gfx.MOST_CLIPS, ui.engine.clip_rect(ui.Rect.new(0.0, 0.0, 0.0, 0.0)))
+    }
+}
+
+/// Color glyphs sample the first external image instead of the coverage mask.
+priv fn emoji(g: gfx.GlyphInst, key: u32, scale: f32) -> ui.engine.ImageInst {
+    let p = std.simd.f32x2.to_array(g.pos)
+    let size = std.simd.f16x2.to_array(g.size)
+    let uv = std.simd.f16x2.to_array(g.uv_pos)
+    let extent = std.simd.f16x2.to_array(g.uv_size)
+    let x = uv[0].to_f32()
+    let y = uv[1].to_f32()
+    let flags = ui.engine.IMAGE_CLIP_INDEX | ((g.clip_ix & 65535) << 16) | ((key & 255) << 8)
+    ui.engine.ImageInst {
+        image: ui.IMAGE_EXTERNAL | 1, flags: flags | (if key >= 256 { ui.engine.QUAD_OVERLAY } else { 0 }),
+        rect: std.simd.f32x4.from_array([p[0] / scale, p[1] / scale, size[0].to_f32() / scale, size[1].to_f32() / scale]),
+        clip: std.simd.f32x4.splat(0.0), tint: std.simd.f16x4.splat(std.simd.f16x4.to_array(g.color)[3]),
+        uv: std.simd.f32x4.from_array([x, y, x + extent[0].to_f32(), y + extent[1].to_f32()])
+    }
+}
+
+fn Sheet.shape(mut s: Sheet, font: u64, r: ui.engine.TextRun, text: [u8], original: u64, scale: f32, band: u32) needs { Text } {
+    let over = r.align & 128 != 0
+    let key = band | (if over { 256 } else { 0 })
+    let added = Text.shape(font, r, 1, text, over, mut s.glyphs.view_of_mut(), s.n.to_u32(), gfx.MOST_GLYPHS.to_u32(),
+        mut s.clips.view_of_mut(), mut s.count, gfx.MOST_CLIPS.to_u32(), original.to_u32())
+    // Compact in place. The next run can reuse the slots taken by emoji.
+    for i in s.n..s.n + added.to_u64() {
+        let g = s.glyphs[i]
+        if g.clip_ix >> 30 == 3 {
+            if s.images.len() < gfx.MOST_IMAGES { s.images.push(emoji(g, key, scale)) }
+        } else {
+            s.glyphs[s.n] = g
+            s.keys[s.n] = key
+            s.n += 1
+        }
+    }
+}
+
+fn Sheet.prepare(mut s: Sheet, font: u64, scale: f32, effective: f32, light: bool, icons: [ui.engine.IconRun], runs: [ui.engine.TextRun],
+    text: [u8], images: [ui.engine.ImageInst], clips: [ui.engine.ClipRect]) needs { Text } {
+    Text.begin(font)
+    s.count = clips.len().to_u32()
+    s.n = 0
+    s.images.clear()
+    for i in images {
+        if i.flags & ui.engine.IMAGE_CLIP_INDEX == 0 || (i.flags >> 16).to_u64() < clips.len() { s.images.push(i) }
+    }
+    for i in 0..clips.len() { s.clips[i] = clips[i] }
+    if !icons.is_empty() { s.icons(font, icons, runs, text, scale, effective, light, clips.len()) }
+    for r in runs {
+        if s.n == gfx.MOST_GLYPHS { break }
+        let mask = ui.engine.RUN_BANDED | ui.engine.RUN_CLIP_INDEX
+        let band = if r.align & mask == mask { std.simd.f32x4.to_array(r.clip)[1].to_bits() & 255 } else { 0 }
+        s.shape(font, r, text, clips.len(), scale, band)
+    }
+}

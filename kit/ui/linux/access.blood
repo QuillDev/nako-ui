@@ -1,0 +1,102 @@
+/// AT-SPI object changes. Only the optional D-Bus bridge owns native handles.
+namespace ui.linux
+
+extern service Signals {
+    @indirect fn send(f: u64, bus: u64, id: u64, member: std.ffi.CStr, detail: std.ffi.CStr, value: i32);
+}
+
+@derive(Copy)
+struct Entry {
+    id: u64, parent: u64, checked: bool, mixed: bool
+}
+
+struct Tree {
+    entries: Vec<Entry> = []
+    focus: u64 = 0
+}
+
+priv fn Tree.find(t: Tree, id: u64) -> u64 {
+    for i in 0..t.entries.len() { if t.entries[i].id == id { return i } }
+    t.entries.len()
+}
+
+priv fn role_name(role: u8) -> std.ffi.CStr {
+    match role {
+        1 => c"table"
+        2 => c"scroll pane"
+        3 => c"list"
+        4 => c"list item"
+        5 => c"heading"
+        6 => c"label"
+        7 => c"push button"
+        8 => c"entry"
+        9 => c"check box"
+        10 => c"dialog"
+        11 => c"embedded"
+        _ => c"panel"
+    }
+}
+
+// The old bridge compared the valid UTF-8 prefix up to the first NUL.
+priv fn mixed(bytes: [u8], node: ui.engine.A11yNode) -> bool {
+    let start = node.value_at.to_u64()
+    let end = start + node.value_len.to_u64()
+    if node.value_len < 5 || end > bytes.len() || bytes[start..start + 5] != b"mixed" { return false }
+    if end == start + 5 || bytes[start + 5] == 0 { return true }
+    let _ = std.bytes.decode_utf8_at(bytes[start..end], 5) ?? return true
+    false
+}
+
+@target(os: "linux") @export("blood_linux_tree_new")
+pub fn tree_new() -> u64 {
+    provide { std.Unsafe } {
+        match std.hot.try_box_new<Tree>(Tree {}) { .Ok(id) => id, .Err(_) => 0 }
+    }
+}
+
+@target(os: "linux") @export("blood_linux_tree_free")
+pub fn tree_free(id: u64) {
+    provide { std.Unsafe } { std.hot.box_drop<Tree>(id) }
+}
+
+@target(os: "linux") @export("blood_linux_tree_update")
+pub fn tree_update(id: u64, emit: u64, bus: u64, nodes: [ui.engine.A11yNode], removed: [u64], bytes: [u8], focus: u64, changed: u32) {
+    provide { std.Unsafe } { provide { Signals } {
+        let tree = std.hot.box_take<Tree>(id)
+        defer std.hot.box_put<Tree>(id, move tree)
+        for gone in removed {
+            let i = tree.find(gone)
+            if i < tree.entries.len() {
+                let parent = tree.entries[i].parent
+                let last = tree.entries.pop() ?? return
+                if i < tree.entries.len() { tree.entries[i] = last }
+                Signals.send(emit, bus, parent, c"ChildrenChanged", c"remove", i.to_i32())
+            }
+            if tree.focus == gone { tree.focus = 0 }
+        }
+        for n in nodes {
+            if n.id == 0 { continue }
+            let i = tree.find(n.id)
+            let added = i == tree.entries.len()
+            let checked = n.flags & ui.CHECKED != 0
+            let current = Entry { id: n.id, parent: n.parent, checked, mixed: !checked && mixed(bytes, n) }
+            let was_checked = !added && tree.entries[i].checked
+            let was_mixed = !added && tree.entries[i].mixed
+            if added {
+                tree.entries.push(current)
+                Signals.send(emit, bus, n.parent, c"ChildrenChanged", c"add", i.to_i32())
+            } else {
+                tree.entries[i] = current
+                Signals.send(emit, bus, n.id, c"PropertyChange", role_name(n.role), 0)
+            }
+            if n.role != ui.engine.Role.Switch.raw() { continue }
+            if added || was_checked != checked { Signals.send(emit, bus, n.id, c"StateChanged", c"checked", if checked { 1 } else { 0 }) }
+            if was_mixed != current.mixed { Signals.send(emit, bus, n.id, c"StateChanged", c"indeterminate", if current.mixed { 1 } else { 0 }) }
+        }
+        if changed != 0 && tree.focus != focus {
+            if tree.focus != 0 { Signals.send(emit, bus, tree.focus, c"StateChanged", c"focused", 0) }
+            tree.focus = focus
+            if focus != 0 { Signals.send(emit, bus, focus, c"StateChanged", c"focused", 1) }
+        }
+    } }
+}

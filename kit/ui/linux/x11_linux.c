@@ -47,43 +47,6 @@ UI_LINUX_INTERNAL void configure_x11_window_size(LinuxShell *s) {
     xcb_flush(s->xcb);
 }
 
-static inline bool x11_configure_size_pt(uint16_t width_px, uint16_t height_px, float eff_scale, uint32_t *w_out, uint32_t *h_out) {
-    if (width_px == 0u || height_px == 0u) return false;
-    float es = (isfinite(eff_scale) && eff_scale > 0.0f) ? eff_scale : 1.0f;
-    float w_pt = (float)width_px / es;
-    float h_pt = (float)height_px / es;
-    uint32_t nw = (!isfinite(w_pt) || w_pt >= 16384.0f) ? 16384u : (uint32_t)(lroundf(w_pt) < 1L ? 0L : lroundf(w_pt));
-    uint32_t nh = (!isfinite(h_pt) || h_pt >= 16384.0f) ? 16384u : (uint32_t)(lroundf(h_pt) < 1L ? 0L : lroundf(h_pt));
-    if (nw < 1u || nh < 1u) return false;
-    if (w_out) *w_out = nw;
-    if (h_out) *h_out = nh;
-    return true;
-}
-
-static inline void x11_pack_size_hints(float min_w_pt, float min_h_pt, float eff_scale, uint32_t hints[18]) {
-    // ICCCM WM_SIZE_HINTS (18 32-bit fields): flags[0] = PMinSize (1<<4), min_width[5], min_height[6].
-    memset(hints, 0, 18u * sizeof(hints[0]));
-    bool has_w = isfinite(min_w_pt) && min_w_pt > 0.0f;
-    bool has_h = isfinite(min_h_pt) && min_h_pt > 0.0f;
-    if (!has_w && !has_h) return;
-    float es = (isfinite(eff_scale) && eff_scale > 0.0f) ? eff_scale : 1.0f;
-    uint32_t mw = 1u;
-    if (has_w) {
-        float w_px = ceilf(min_w_pt) * es;
-        if (!isfinite(w_px) || w_px >= 65535.0f) mw = 65535u;
-        else { long r = lroundf(w_px); mw = r < 1L ? 1u : (uint32_t)r; }
-    }
-    uint32_t mh = 1u;
-    if (has_h) {
-        float h_px = ceilf(min_h_pt) * es;
-        if (!isfinite(h_px) || h_px >= 65535.0f) mh = 65535u;
-        else { long r = lroundf(h_px); mh = r < 1L ? 1u : (uint32_t)r; }
-    }
-    hints[0] = 1u << 4;
-    hints[5] = mw;
-    hints[6] = mh;
-}
-
 static inline size_t x11_format_wm_class(const char *inst, char buf[512]) {
     size_t pos = 0u;
     bool has_nonspace = false;
@@ -105,8 +68,8 @@ static inline size_t x11_format_wm_class(const char *inst, char buf[512]) {
 }
 
 static void x11_apply_min_size(LinuxShell *s) {
-    uint32_t hints[18];
-    x11_pack_size_hints(s->min_w_pt, s->min_h_pt, effective_scale(s), hints);
+    uint32_t hints[18] = {0};
+    blood_linux_x11_hints(s->min_w_pt, s->min_h_pt, effective_scale(s), hints, 18);
     if (s->placed) hints[0] |= 1u; // USPosition
     xcb_change_property(s->xcb, XCB_PROP_MODE_REPLACE, s->xwin,
                         XCB_ATOM_WM_NORMAL_HINTS, XCB_ATOM_WM_SIZE_HINTS, 32u, 18u, hints);
@@ -512,10 +475,11 @@ static void x11_set_identity(LinuxShell *s) {
     xcb_change_property(s->xcb, XCB_PROP_MODE_REPLACE, s->xwin, XCB_ATOM_WM_CLASS, XCB_ATOM_STRING, 8u, (uint32_t)pos, buf);
 }
 
-// Pure X11 core keyboard-mapping lookup (X11 protocol section 5 + negotiated XKB group bits in
-// state[14:13]) and `_XKB_RULES_NAMES` parsing. Kept free of xcb types so linux_shell_tests runs
-// them everywhere. Sets `*override_out = true` when the live row overrides XKB (including 0 for
-// an explicitly cleared key or unshifted `[NoSymbol, sym]`), and `false` to keep `xkb_sym`.
+typedef struct { uint32_t low, high, known, single; } X11Layout;
+uint64_t blood_linux_x11_lookup(const uint32_t *, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t,
+    uint32_t, uint32_t, uint32_t, const X11Layout *, const X11Layout *, uint64_t, uint64_t);
+uint8_t blood_linux_x11_mods(uint8_t, const uint8_t *, uint64_t, const uint8_t *, uint64_t, uint8_t, uint8_t);
+
 enum { X11_LOCK_NONE = 0u, X11_LOCK_CAPS = 1u, X11_LOCK_SHIFT = 2u };
 
 static inline uint8_t x11_effective_lock_mode(
@@ -528,10 +492,6 @@ static inline uint8_t x11_effective_lock_mode(
     return lock_mode;
 }
 
-static inline bool x11_is_keypad_keysym(uint32_t sym) {
-    return sym >= 0xFF80u && sym <= 0xFFBDu;
-}
-
 static inline uint32_t x11_effective_group(uint16_t state, bool has_xkb, uint8_t mode_switch_mask) {
     if (has_xkb) return (uint32_t)((state >> 13u) & 3u);
     return (mode_switch_mask != 0u && (state & (uint16_t)mode_switch_mask) != 0u) ? 1u : 0u;
@@ -542,64 +502,6 @@ static inline uint32_t x11_effective_group(uint16_t state, bool has_xkb, uint8_t
 static inline uint8_t x11_prefer_unpreserved(uint8_t live, uint8_t target, uint8_t preserve_mask) {
     uint8_t unpres = (uint8_t)(live & (uint8_t)(~preserve_mask));
     return ((target & preserve_mask) == 0u && unpres != 0u) ? unpres : live;
-}
-
-// Remap live Num_Lock, ISO_Level3_Shift, and ISO_Level5_Shift bits onto XKB's compiled modifier
-// bits before updating `xkb_state`, using the live `preserve_mask` (Shift|Lock|Control plus
-// Mod1..Mod5 bits still carrying Alt/Meta/Super/Hyper in Group 0).
-static inline uint8_t x11_translate_xkb_mods(
-    uint8_t state_mods, const uint8_t live[3], const uint8_t xkb[3], uint8_t preserve_mask, uint8_t lock_mode
-) {
-    uint8_t clear = 0u;
-    uint8_t set = 0u;
-    for (uint32_t i = 0u; i < 3u; i++) {
-        if (xkb[i] == 0u) continue;
-        uint8_t src = x11_prefer_unpreserved(live[i], xkb[i], preserve_mask);
-        if (src != xkb[i]) clear |= (uint8_t)(src | xkb[i]);
-        if ((state_mods & src) != 0u) set |= xkb[i];
-    }
-    uint8_t out = clear == 0u
-        ? state_mods
-        : (uint8_t)((state_mods & (uint8_t)(~(clear & (uint8_t)(~preserve_mask)))) | set);
-    if ((out & 2u) != 0u) {
-        if (lock_mode == X11_LOCK_SHIFT) out = (uint8_t)((out & (uint8_t)(~2u)) | 1u);
-        else if (lock_mode == X11_LOCK_NONE) out = (uint8_t)(out & (uint8_t)(~2u));
-    }
-    return out;
-}
-
-static inline bool x11_rows_match(
-    uint32_t s0, uint32_t s1, uint32_t xkb_l0, uint32_t xkb_l1, bool allow_dup_l1,
-    uint32_t (*to_lower)(uint32_t), uint32_t (*to_upper)(uint32_t)
-) {
-    return (s0 == xkb_l0 && s1 == xkb_l1)
-        || (xkb_l1 == 0u && s0 == xkb_l0 && (s1 == 0u || (allow_dup_l1 && s1 == xkb_l0)))
-        || (s1 == 0u && s0 != 0u && to_lower(s0) == xkb_l0 && to_upper(s0) == xkb_l1);
-}
-
-static inline bool x11_no_high_cols(const uint32_t *syms, uint8_t per) {
-    for (uint8_t col = 4u; col < per; col++) {
-        if (syms[col] != 0u) return false;
-    }
-    return true;
-}
-
-// Whether `syms` is an unambiguous single 2-level remap (non-empty pair 0, pair 1 empty or equal
-// to pair 0, columns 4+ all zero) whose pair 0 differs from compiled group 0 `(g0_l0, g0_l1)`.
-// `has_g0` distinguishes a known empty compiled group-0 base (`[NoSymbol, NoSymbol, ...]`) from
-// an unavailable or multi-keysym layout 0.
-static inline bool x11_is_unambiguous_g0_remap(
-    const uint32_t *syms, uint8_t per, bool has_g0, uint32_t g0_l0, uint32_t g0_l1, bool g0_one_level,
-    uint32_t (*to_lower)(uint32_t), uint32_t (*to_upper)(uint32_t)
-) {
-    if (!syms || per == 0u || !has_g0 || !x11_no_high_cols(syms, per)) return false;
-    uint32_t p0 = syms[0];
-    uint32_t p1 = per > 1u ? syms[1] : 0u;
-    if (p0 == 0u && p1 == 0u) return false;
-    uint32_t p2 = per > 2u ? syms[2] : 0u;
-    uint32_t p3 = per > 3u ? syms[3] : 0u;
-    if (!((p2 == 0u && p3 == 0u) || (p2 == p0 && p3 == p1))) return false;
-    return !x11_rows_match(p0, p1, g0_l0, g0_l1, g0_one_level, to_lower, to_upper);
 }
 
 static inline bool x11_clamp_keycode_range(
@@ -639,102 +541,6 @@ static inline bool x11_keymap_reply_valid(
 static inline bool x11_modmap_reply_valid(uint8_t kpm, int klen, bool has_kcs, uint32_t reply_len_words) {
     if (kpm == 0u) return true;
     return has_kcs && klen >= 8 * (int)kpm && (uint64_t)kpm * 8uLL <= (uint64_t)reply_len_words * 4uLL;
-}
-
-static inline uint32_t x11_core_keysym_pick(
-    const uint32_t *syms, uint8_t per, uint16_t state,
-    uint8_t num_lock_mask, uint8_t mode_switch_mask, uint8_t lock_mode,
-    bool has_xkb, uint32_t xkb_sym,
-    bool has_xkb_lay, bool has_xkb_base, uint32_t xkb_l0, uint32_t xkb_l1, bool xkb_one_level,
-    bool has_g0, uint32_t g0_l0, uint32_t g0_l1, bool g0_one_level, uint8_t level3_mask,
-    uint32_t (*to_lower)(uint32_t), uint32_t (*to_upper)(uint32_t),
-    bool *override_out
-) {
-    if (override_out) *override_out = false;
-    if (!syms || per == 0u || !to_lower || !to_upper) return 0u;
-    // Check for an entirely zero row across all columns before the level-3/group-2 early returns so
-    // an unbound key (e.g. `xmodmap`) suppresses stale XKB output even under AltGr or group 2/3,
-    // while rows that still hold symbols in later columns keep their XKB resolution.
-    bool all_zero = true;
-    for (uint8_t col = 0u; col < per; col++) {
-        if (syms[col] != 0u) { all_zero = false; break; }
-    }
-    if (all_zero) {
-        if (override_out) *override_out = true;
-        return 0u;
-    }
-    uint32_t raw_group = x11_effective_group(state, has_xkb, mode_switch_mask);
-    bool xkb_lay_known = has_xkb_lay || has_xkb_base;
-    bool keep_empty_pair = (has_xkb_lay && !has_xkb_base) || (has_xkb_base && xkb_l0 == 0u && xkb_l1 == 0u);
-    bool g0_remap = (raw_group >= 1u)
-        && x11_is_unambiguous_g0_remap(syms, per, has_g0, g0_l0, g0_l1, g0_one_level, to_lower, to_upper);
-    // Level-3/5 shifts (e.g. AltGr) live in variable core columns under XKB; the caller sets
-    // `level3_mask` only when XKB resolved level >= 2 for this key. Still override when the live
-    // row is an unambiguous two-level remap differing from compiled group 0 (groups 1..3), or in
-    // group 0/1 when columns 4+ are all zero and the active pair changed away from XKB (e.g.
-    // remapping a 4-level key to `[é, É]` when Num_Lock shares Mod5). Otherwise, without
-    // `libxkbcommon-x11` / `XkbGetMap`, single-key live AltGr remaps leaving `_XKB_RULES_NAMES`
-    // unchanged stay on XKB until a rules-names reload.
-    if (has_xkb && level3_mask != 0u && (state & (uint16_t)level3_mask) != 0u && xkb_sym != 0u) {
-        bool changed_two_level = g0_remap;
-        if (!changed_two_level && raw_group < 2u && x11_no_high_cols(syms, per)) {
-            uint32_t b0 = raw_group * 2u;
-            uint32_t c0 = (b0 < (uint32_t)per) ? syms[b0] : 0u;
-            uint32_t c1 = (b0 + 1u < (uint32_t)per) ? syms[b0 + 1u] : 0u;
-            if (c0 == 0u && c1 == 0u && b0 != 0u && !keep_empty_pair) {
-                c0 = syms[0];
-                c1 = per > 1u ? syms[1] : 0u;
-            }
-            if (has_xkb_base && !x11_rows_match(c0, c1, xkb_l0, xkb_l1, xkb_one_level, to_lower, to_upper)) {
-                changed_two_level = true;
-            }
-        }
-        if (!changed_two_level) return 0u;
-    }
-    uint32_t group = raw_group;
-    // Under XKB core-compat, columns 0..3 hold groups 0 and 1 (unshifted/shifted), while columns 4+
-    // can carry levels 3..4 of an earlier four-level layout (e.g. `de,us,ru`). Keep XKB for groups
-    // 2+ whenever XKB resolved a symbol or defines the active layout (including an empty base),
-    // unless the live row is an unambiguous single 2-level remap differing from compiled group 0.
-    if (group >= 2u) {
-        if ((xkb_sym != 0u || xkb_lay_known) && !g0_remap) return 0u;
-        group = 0u;
-    }
-    uint32_t base = group * 2u;
-    uint32_t s0 = (base < (uint32_t)per) ? syms[base] : 0u;
-    uint32_t s1 = (base + 1u < (uint32_t)per) ? syms[base + 1u] : 0u;
-    if (s0 == 0u && s1 == 0u) {
-        if (!g0_remap && keep_empty_pair) return 0u;
-        if (base != 0u) {
-            s0 = syms[0];
-            s1 = per > 1u ? syms[1] : 0u;
-        }
-    }
-    if (s0 == 0u && s1 == 0u) {
-        if (override_out) *override_out = true;
-        return 0u;
-    }
-    // When the live core row matches compiled XKB levels 0..1 (and was not already confirmed as
-    // an unambiguous group 1..3 remap against compiled group 0), keep XKB's resolved symbol (even
-    // when `xkb_sym == 0`, e.g. Shift on an unchanged `[a, NoSymbol]`). Gate `s1 == xkb_l0` on
-    // `xkb_one_level` so `[a, a]` matches `[a, NoSymbol]` only for genuine 1-level compiled keys.
-    if (!g0_remap && has_xkb_base && x11_rows_match(s0, s1, xkb_l0, xkb_l1, xkb_one_level, to_lower, to_upper)) return 0u;
-    if (s1 == 0u) {
-        uint32_t lo = to_lower(s0);
-        uint32_t hi = to_upper(s0);
-        if (lo != hi) { s0 = lo; s1 = hi; } else { s1 = s0; }
-    }
-    if (override_out) *override_out = true;
-    bool lock = (state & 2u) != 0u;
-    bool shift_lock = lock && lock_mode == X11_LOCK_SHIFT;
-    bool caps_lock = lock && lock_mode == X11_LOCK_CAPS;
-    bool shift = ((state & 1u) != 0u) || shift_lock;
-    bool num = num_lock_mask != 0u && (state & (uint16_t)num_lock_mask) != 0u;
-    if (num && (x11_is_keypad_keysym(s0) || x11_is_keypad_keysym(s1))) {
-        return shift ? s0 : s1;
-    }
-    if (shift) return caps_lock ? to_lower(s1) : s1;
-    return caps_lock ? to_upper(s0) : s0;
 }
 
 static inline bool x11_parse_xkb_rules_names(
@@ -1110,12 +916,13 @@ static xkb_keysym_t x11_lookup_core_keysym(const LinuxShell *s, xcb_keycode_t de
         : s->x11_mod_num_lock;
     uint8_t lock_mode = x11_effective_lock_mode(s->x11_mods_valid, s->x11_lock_mode, s->x11_has_xkb, s->x11_lock_map_empty, s->x11_xkb_shifted_caps_only);
     const xcb_keysym_t *row = s->x11_syms + (size_t)(detail - s->x11_min_kc) * (size_t)s->x11_syms_per_kc;
-    return x11_core_keysym_pick(row, s->x11_syms_per_kc, state,
-                                eff_num, s->x11_mod_mode_switch, lock_mode,
-                                s->x11_has_xkb, xkb_sym,
-                                has_xkb_lay, has_xkb_base, xkb_l0, xkb_l1, xkb_one_level,
-                                has_g0, g0_l0, g0_l1, g0_one_level, lvl3_mask,
-                                xkb_keysym_to_lower, xkb_keysym_to_upper, override_out);
+    X11Layout active = {xkb_l0, xkb_l1, has_xkb_base, xkb_one_level};
+    X11Layout first = {g0_l0, g0_l1, has_g0, g0_one_level};
+    uint64_t key = blood_linux_x11_lookup(row, s->x11_syms_per_kc, state, eff_num, lock_mode,
+        x11_effective_group(state, s->x11_has_xkb, s->x11_mod_mode_switch), s->x11_has_xkb ? lvl3_mask : 0,
+        xkb_sym, has_xkb_lay, &active, &first, (uintptr_t)xkb_keysym_to_lower, (uintptr_t)xkb_keysym_to_upper);
+    if (override_out) *override_out = (key >> 32) != 0;
+    return (uint32_t)key;
 }
 
 UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
@@ -1251,7 +1058,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
             uint32_t nw = 0u, nh = 0u;
             // Keep WM_NORMAL_HINTS PMinSize advisory: ConfigureNotify carries the real X11 drawable
             // size, so clamping up would diverge the swapchain on tiling WMs or small displays.
-            if (x11_configure_size_pt(cn->width, cn->height, effective_scale(s), &nw, &nh)) {
+            if (blood_linux_x11_size(cn->width, cn->height, effective_scale(s), &nw, &nh)) {
                 set_size(s, nw, nh);
             }
         } else if (type == XCB_KEY_PRESS) {
@@ -1266,7 +1073,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
                     const uint8_t live_m[3] = { s->x11_mod_num_lock, s->x11_mod_level3, s->x11_mod_level5 };
                     const uint8_t xkb_m[3] = { s->x11_xkb_mod_num, s->x11_xkb_mod_level3, s->x11_xkb_mod_level5 };
                     uint8_t eff_lock = x11_effective_lock_mode(s->x11_mods_valid, s->x11_lock_mode, s->x11_has_xkb, s->x11_lock_map_empty, s->x11_xkb_shifted_caps_only);
-                    xkb_in_mods = x11_translate_xkb_mods(xkb_in_mods, live_m, xkb_m, s->x11_mod_preserve, eff_lock);
+                    xkb_in_mods = blood_linux_x11_mods(xkb_in_mods, live_m, 3, xkb_m, 3, s->x11_mod_preserve, eff_lock);
                 }
                 xkb_state_update_mask(s->xkb_st, xkb_in_mods, 0, 0, 0, 0, eff_group);
                 xkb_keysym_t xkb_sym = xkb_state_key_get_one_sym(s->xkb_st, kp->detail);
@@ -1305,7 +1112,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
                     uint32_t button = bp->detail == 1 ? 0u : (bp->detail == 3 ? 1u : 2u);
                     push_button(s, type == XCB_BUTTON_PRESS ? EV_DOWN : EV_UP, button, bp->event_x / effective_scale(s), bp->event_y / effective_scale(s));
                 } else if (type == XCB_BUTTON_PRESS && (bp->detail == 4 || bp->detail == 5)) {
-                    ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .b = (bp->detail == 4 ? WHEEL_NOTCH : -WHEEL_NOTCH) * 16, .t_ns = mono_ns() });
+                    HostEvent scroll;
+                    blood_linux_wheel(0, bp->detail == 4 ? -1 : 1, 0, mono_ns(), &scroll);
+                    ui_linux_push(s, scroll);
                 }
             }
         } else if (type == XCB_ENTER_NOTIFY || type == XCB_LEAVE_NOTIFY) {

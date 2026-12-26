@@ -1,0 +1,140 @@
+/// Linux uses glyphs from the system sans face for named and file icons.
+namespace linux_host
+
+priv fn symbol(name: str) -> str {
+    match name {
+        "star" => "☆"
+        "star.fill" => "★"
+        "folder" | "doc" | "doc.text" | "doc.on.doc" => "□"
+        "folder.fill" | "doc.fill" | "stop.fill" => "■"
+        "arrow.up" | "arrow.up.message.fill" => "↑"
+        "arrow.down" | "arrow.down.circle" => "↓"
+        "arrow.left" => "←"
+        "arrow.right" => "→"
+        "arrow.clockwise" => "↻"
+        "arrow.counterclockwise" => "↺"
+        "chevron.up" => "▴"
+        "chevron.down" | "chevron.down.square.fill" => "▾"
+        "chevron.left" => "◂"
+        "chevron.right" | "chevron.right.square.fill" | "paperplane" | "paperplane.fill" => "▸"
+        "plus" | "plus.circle" | "plus.circle.fill" => "+"
+        "minus" | "minus.circle" | "eye.slash" => "-"
+        "xmark" | "xmark.circle" | "xmark.circle.fill" | "trash" | "trash.fill" => "×"
+        "checkmark" | "checkmark.circle" | "checkmark.circle.fill" => "✓"
+        "magnifyingglass" => "?"
+        "gear" | "gearshape" | "gearshape.fill" => "⚙"
+        "pencil" | "square.and.pencil" => "✎"
+        "bell" | "bell.fill" => "!"
+        "sparkles" | "flame" | "flame.fill" => "*"
+        "bolt" | "bolt.fill" => "⚡"
+        "pin" | "pin.fill" => "◆"
+        "slider.horizontal.3" => "≡"
+        "rectangle.split.2x1.fill" | "sidebar.left" => "◫"
+        "text.alignleft" | "line.3.horizontal" => "☰"
+        "info.circle" => "ℹ"
+        "exclamationmark.triangle" => "⚠"
+        "play.fill" => "▶"
+        "pause.fill" | "tray" => "="
+        "ellipsis" => "…"
+        "terminal" | "terminal.fill" => ">"
+        "eye" | "globe" | "clock" | "person" | "person.fill" => "o"
+        "link" | "calendar" => "#"
+        "house" | "house.fill" | "square.and.arrow.up" => "^"
+        _ => "•"
+    }
+}
+
+priv fn visible(rect: simd<f32, 4>) -> bool {
+    let r = std.simd.f32x4.to_array(rect)
+    for x in r { if !std.f32.is_finite(x) { return false } }
+    r[2] > 1.0 && r[3] > 1.0
+}
+
+priv fn valid(run: ui.engine.TextRun, len: u64, original: u64) -> bool {
+    if run.size_milli == 0 || run.rgba[3] == 0 || run.byte_len == 0 || !visible(run.rect) { return false }
+    if run.byte_off.to_u64() + run.byte_len.to_u64() > len { return false }
+    if run.align & ui.engine.RUN_CLIP_INDEX == 0 { return true }
+    let index = std.simd.f32x4.to_array(run.clip)[0].to_bits()
+    index.to_u64() < original || (index == std.u32.MAX && run.align & ui.engine.RUN_BANDED != 0)
+}
+
+priv fn keycap(s: [u8]) -> bool {
+    if s.len() != 4 && s.len() != 7 { return false }
+    if s[0] != 35 && s[0] != 42 && (s[0] < 48 || s[0] > 57) { return false }
+    let suffix = s[1..s.len()]
+    suffix == b"\xe2\x83\xa3" || suffix == b"\xef\xb8\x8f\xe2\x83\xa3"
+}
+
+priv fn icon_text(kind: u8, bytes: [u8]) -> Option<str> {
+    if kind == ui.engine.ICON_EMOJI || (kind == ui.engine.ICON_SYMBOL && (bytes[0] >= 128 || keycap(bytes))) {
+        return try std.text.from_utf8_slice(bytes)
+    }
+    if kind == ui.engine.ICON_FILE {
+        let last = bytes[bytes.len() - 1]
+        return .Some(if bytes == b"folder" || last == 47 || last == 92 { "■" } else { "□" })
+    }
+    .Some(symbol(std.text.from_utf8_slice(bytes) ?? ""))
+}
+
+priv fn icon_size(icon: ui.engine.IconRun, kind: u8, font: u64, scale: f32, glyph: [u8]) -> u16 needs { Text } {
+    let rect = std.simd.f32x4.to_array(icon.rect)
+    let side = std.f32.min(rect[2], rect[3])
+    let pt = if kind == ui.engine.ICON_SYMBOL && icon.size_milli != 0 {
+        std.f32.min(icon.size_milli.to_f32() / 16.0, std.f32.max(side * 0.95, 1.0))
+    } else { side * (if kind == ui.engine.ICON_EMOJI { 0.65 } else { 0.8 }) }
+    let fit = std.f32.clamp(pt, 1.0, 4095.9375)
+    let width = Text.measure(font, scale, glyph, fit, 0, [])
+    if std.f32.is_finite(width) && width > side { pt = fit * (side * 0.96) / width }
+    std.f32.round(std.f32.clamp(pt, 1.0, 4095.9375) * 16.0).to_u16()
+}
+
+/// A band is carried separately to the renderer, so inline clips need no
+/// synthetic indices. Still budget their slots as the kit did at the limit.
+fn Sheet.icons(mut s: Sheet, font: u64, icons: [ui.engine.IconRun], runs: [ui.engine.TextRun], bytes: [u8],
+    scale: f32, effective: f32, light: bool, original: u64) needs { Text } {
+    let room = gfx.MOST_CLIPS - original
+    for r in runs {
+        if room == 0 { return }
+        if valid(r, bytes.len(), original) { room -= 1 }
+    }
+    let recent: Vec<[f32; 4]> = []
+    for icon in icons {
+        if room == 0 || s.n == gfx.MOST_GLYPHS { break }
+        let kind = icon.kind & ui.engine.ICON_KIND_MASK
+        if kind == ui.engine.ICON_PREWARM || icon.rgba[3] == 0 || !visible(icon.rect) { continue }
+        let from = icon.byte_off.to_u64()
+        let end = from + icon.byte_len.to_u64()
+        if from == end || end > bytes.len() { continue }
+        let band = ((icon.weight & ui.engine.ICON_BAND_HI_MASK) | ((icon.kind & ui.engine.ICON_BAND_LO_MASK) >> ui.engine.ICON_BAND_LO_SHIFT)).to_u32()
+        let indexed = icon.kind & ui.engine.ICON_CLIP_INDEX != 0
+        let c = std.simd.f32x4.to_array(icon.clip)
+        let extra = false
+        if indexed {
+            if c[0].to_bits().to_u64() >= original { continue }
+        } else if c != [0.0, 0.0, 0.0, 0.0] {
+            if !std.f32.is_finite(c[0]) || !std.f32.is_finite(c[1]) || !std.f32.is_finite(c[2]) || !std.f32.is_finite(c[3]) || c[2] <= 0.0 || c[3] <= 0.0 { continue }
+            if band != 0 {
+                extra = true
+                for j in 0..std.num.min(recent.len(), 64) { if recent[recent.len() - 1 - j] == c { extra = false; break } }
+                if extra && room < 2 { continue }
+            }
+        }
+        let name = icon_text(kind, bytes[from..end]) ?? continue
+        let glyph = std.bytes.of_str(name)
+        if extra { recent.push(c); room -= 1 }
+        room -= 1
+        let tint = icon.rgba
+        if (kind != ui.engine.ICON_SYMBOL || icon.weight & ui.engine.ICON_MULTICOLOR != 0) && tint[0] == 0 && tint[1] == 0 && tint[2] == 0 {
+            let ink: u8 = if light { 28 } else { 235 }
+            tint = [ink, ink, ink, tint[3]]
+        }
+        let overlay = icon.kind & ui.engine.ICON_OVERLAY
+        let r = ui.engine.TextRun {
+            rect: icon.rect, clip: icon.clip, byte_off: 0, byte_len: glyph.len().to_u32(),
+            size_milli: icon_size(icon, kind, font, effective, glyph), face: 0, rgba: tint,
+            align: 1 | ui.engine.RUN_TRIM_CAP | overlay | (if indexed { ui.engine.RUN_CLIP_INDEX } else { 0 }),
+            shift: std.simd.f32x2.splat(0.0), loose: 0.0, fade_y: 0.0
+        }
+        s.shape(font, r, glyph, original, scale, band)
+    }
+}

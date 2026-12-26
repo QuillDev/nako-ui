@@ -203,31 +203,18 @@ uint64_t blood_linux_post_next(uint64_t host, UiLinuxPostPass fn, void *ctx);
 UiGpu   *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale);
 void     ui_gpu_resize(UiGpu *g, uint32_t width_pt, uint32_t height_pt, float scale);
 // Every slice is copied inside the call; answers the encode and submit time in microseconds.
-uint64_t ui_gpu_render(
-    UiGpu *g,
-    const QuadInst *quads, uint32_t quad_count,
-    const TextRun *runs, uint32_t run_count,
-    const uint8_t *text_bytes, uint64_t text_len,
-    const StrokeInst *strokes, uint32_t stroke_count,
-    const ImageInst *images, uint32_t image_count,
-    const ClipRect *clips, uint32_t clip_count,
-    float sidebar_w_pt
-);
 uint64_t ui_gpu_render_scene(
     UiGpu *g,
     const TriInst *tris, uint32_t tri_count,
     const QuadInst *quads, uint32_t quad_count,
+    const IconRun *icons, uint32_t icon_count,
     const TextRun *runs, uint32_t run_count,
     const uint8_t *text_bytes, uint64_t text_len,
     const StrokeInst *strokes, uint32_t stroke_count,
     const ImageInst *images, uint32_t image_count,
     const ClipRect *clips, uint32_t clip_count,
-    float sidebar_w_pt
+    float sidebar_w_pt, float effective, bool light
 );
-// Marks the first 'count' TextRuns passed to the next ui_gpu_render_scene call as lowered
-// IconRuns: caller runs still shape first for MAX_GLYPHS priority, while the icon glyphs draw
-// before caller glyphs within each layer and draw band. Consumed even on early return.
-void     ui_gpu_set_icon_run_prefix(UiGpu *g, uint32_t count);
 // Has the next frame reach the window even when its picture is the same, as after an expose.
 void     ui_gpu_show_again(UiGpu *g);
 // Whether the last frame was the same picture and so was not presented.

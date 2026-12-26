@@ -7,6 +7,8 @@ linear struct Window {
     display: presenter.Presenter
     offscreen: gfx.Resources
     surface: paint.Surface
+    sheet: Sheet
+    used: [bool; 256] = [false; 256]
 }
 
 @target(os: "linux")
@@ -19,7 +21,7 @@ pub fn open(kind: u32, connection: u64, window: u64) -> u64 {
         _ => return 0
     }
     provide { std.Unsafe } {
-        let box = std.hot.try_box_new<Window>(Window { target, display: presenter.Presenter.new(), offscreen: gfx.Resources.new(), surface: paint.Surface.new() })
+        let box = std.hot.try_box_new<Window>(Window { target, display: presenter.Presenter.new(), offscreen: gfx.Resources.new(), surface: paint.Surface.new(), sheet: Sheet.new() })
         match box {
             .Ok(at) => at
             .Err(win) => {
@@ -40,41 +42,86 @@ pub fn close(handle: u64) {
     } }
 }
 
+priv fn Window.put(mut win: Window, slot: u64, move picture: paint.Bitmap) -> bool {
+    if win.target is .Offscreen { win.offscreen.upload(slot, move picture) } else { win.display.upload(slot, move picture) }
+}
+
 @target(os: "linux")
 @export("nako_linux_image")
-pub fn upload(handle: u64, slot: u64, pixels: [u8], width: u64, height: u64) -> u32 {
+pub fn upload(handle: u64, id: u64, pixels: [u8], width: u64, height: u64) -> u32 {
+    if id > gfx.PICTURES { return 0 }
     provide { std.Unsafe } {
         let win = std.hot.box_take<Window>(handle)
         defer std.hot.box_put<Window>(handle, move win)
-        let off = win.target is .Offscreen
-        if pixels.is_empty() {
-            let _ = if off { win.offscreen.forget(slot) } else { win.display.forget(slot) }
+        if pixels.is_empty() && width == 0 && height == 0 && id != 0 {
+            let _ = if win.target is .Offscreen { win.offscreen.forget(id - 1) } else { win.display.forget(id - 1) }
+            win.used[id - 1] = false
             return 1
         }
-        let picture = paint.Bitmap { w: width, h: height, px: pixels.to_vec() }
-        let ok = if off { win.offscreen.upload(slot, move picture) } else { win.display.upload(slot, move picture) }
-        if ok { 1 } else { 0 }
+        if width == 0 || height == 0 || width > 16384 || height > 16384 { return 0 }
+        let n = 4 * width * height
+        if pixels.len() < n { return 0 }
+        let slot = if id == 0 { 0 } else { id - 1 }
+        if id == 0 {
+            while slot < gfx.PICTURES && win.used[slot] { slot += 1 }
+            if slot == gfx.PICTURES { return 0 }
+        }
+        let picture = paint.Bitmap { w: width, h: height, px: pixels[0..n].to_vec() }
+        if !win.put(slot, move picture) { return 0 }
+        win.used[slot] = true
+        slot.to_u32() + 1
     }
+}
+
+priv fn Window.sheets(mut win: Window, font: u64) -> bool needs { Text } {
+    let lo: u32 = 0
+    let hi: u32 = 0
+    if Text.colored(font, mut lo, mut hi) {
+        let rgba: Vec<u8> = Vec.zeroed_u8(1024 * 1024 * 4)
+        let _ = Text.copy(mut rgba.view_of_mut(), Text.colors(font), 1024 * 1024 * 4)
+        if !win.put(gfx.PICTURES, paint.Bitmap { w: 1024, h: 1024, px: move rgba }) { return false }
+    }
+    if !Text.dirty(font, mut lo, mut hi) { return true }
+    let mask: Vec<u8> = Vec.zeroed_u8(2048 * 2048)
+    let _ = Text.copy(mut mask.view_of_mut(), Text.atlas(font), 2048 * 2048)
+    if win.target is .Offscreen { win.offscreen.atlas(move mask) } else { win.display.atlas(move mask) }
+}
+
+// A malformed kit index must not acquire a valid target when shaping appends
+// private glyph clips. Only allocate a filtered copy for malformed input.
+priv fn valid_clips<T: std.Copy + std.Storable>(items: [T], count: u64, index: T -> u32 from { index }) -> (bool, Vec<T>) {
+    let kept: Vec<T> = []
+    let bad = false
+    for i in 0..items.len() {
+        let ix = index(items[i])
+        if ix != ui.engine.NO_CLIP && ix.to_u64() >= count {
+            if !bad { kept = items[0..i].to_vec(); bad = true }
+        } else if bad { kept.push(items[i].clone()) }
+    }
+    (bad, move kept)
 }
 
 @target(os: "linux")
 @export("nako_linux_show")
-pub fn show(handle: u64, w: u32, h: u32, scale: f32, side: f32,
-    quads: [ui.engine.QuadInst], tris: [ui.engine.TriInst], images: [ui.engine.ImageInst], strokes: [ui.engine.StrokeInst],
-    clips: [ui.engine.ClipRect], glyphs: [gfx.GlyphInst], keys: [u32], atlas: [u8], mut pixels: [u32]) -> u32 {
-    let frame = host.kit_frame(w, h, scale, side, quads, tris, images, strokes, clips, glyphs, keys) ?? return 0
+pub fn show(handle: u64, font: u64, w: u32, h: u32, scale: f32, effective: f32, light: u32, side: f32,
+    quads: [ui.engine.QuadInst], tris: [ui.engine.TriInst], icons: [ui.engine.IconRun], runs: [ui.engine.TextRun], text: [u8],
+    strokes: [ui.engine.StrokeInst], images: [ui.engine.ImageInst], clips: [ui.engine.ClipRect], mut pixels: [u32]) -> u32 {
+    if clips.len() > gfx.MOST_CLIPS || images.len() > gfx.MOST_IMAGES { return 0 }
     let width = std.f32.round(w.to_f32() * scale).to_u32()
     let height = std.f32.round(h.to_f32() * scale).to_u32()
-    provide { std.Unsafe } { provide { vulkan.Driver } {
+    provide { std.Unsafe } { provide { Text, vulkan.Driver } {
         let win = std.hot.box_take<Window>(handle)
         defer std.hot.box_put<Window>(handle, move win)
+        win.sheet.prepare(font, scale, effective, light != 0, icons, runs, text, images, clips)
+        let (bad_quads, q) = valid_clips<ui.engine.QuadInst>(quads, clips.len()) { v => if v.flags & ui.engine.QUAD_CLIP_INDEX != 0 { v.flags >> 16 } else { ui.engine.NO_CLIP } }
+        let (bad_tris, t) = valid_clips<ui.engine.TriInst>(tris, clips.len()) { v => std.simd.u32x4.to_array(v.meta)[0] }
+        let (bad_strokes, k) = valid_clips<ui.engine.StrokeInst>(strokes, clips.len()) { v => std.simd.u32x4.to_array(v.meta)[0] }
+        let frame = host.kit_frame(w, h, scale, side,
+            if bad_quads { q.view_of() } else { quads }, if bad_tris { t.view_of() } else { tris },
+            win.sheet.images, if bad_strokes { k.view_of() } else { strokes },
+            win.sheet.clips[0..win.sheet.count.to_u64()], win.sheet.glyphs[0..win.sheet.n], win.sheet.keys[0..win.sheet.n]) ?? return 0
+        if !win.sheets(font) { return 0 }
         let off = win.target is .Offscreen
-        if !atlas.is_empty() {
-            let mask: Vec<u8> = []
-            mask.push_bytes(atlas)
-            let ok = if off { win.offscreen.atlas(move mask) } else { win.display.atlas(move mask) }
-            if !ok { return 0 }
-        }
         if off {
             if !win.offscreen.draw(frame, mut win.surface, width, height) { return 0 }
         } else {
