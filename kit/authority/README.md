@@ -13,6 +13,6 @@ Pure, zero-FFI kernel for synchronous control lifetimes, displayed input routes,
 ## Check & test
 
 ```sh
-blood check pkg/ui/authority/
-blood test pkg/ui/authority/
+blood check kit/authority/
+blood test kit/authority/
 ```

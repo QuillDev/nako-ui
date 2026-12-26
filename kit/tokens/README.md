@@ -1,6 +1,6 @@
 # `ui.tokens`
 
-Zero-C, zero-FFI shared UI tokens, key vocabulary, cell-lane layout constants, whole-cell `Area`, and grapheme-aware text wrapping/truncation (`namespace ui.tokens`; `caps: []`). Shared across `pkg/ui`, `pkg/terminal`, and `pkg/tui`.
+Zero-C, zero-FFI shared UI tokens, key vocabulary, cell-lane layout constants, whole-cell `Area`, and grapheme-aware text wrapping/truncation (`namespace ui.tokens`; `caps: []`). Shared across `kit/ui` (and upstream Blood's `pkg/terminal` and `pkg/tui`).
 
 ## Key files
 
@@ -15,6 +15,6 @@ Zero-C, zero-FFI shared UI tokens, key vocabulary, cell-lane layout constants, w
 ## Check & test
 
 ```sh
-blood check pkg/ui/tokens/
-blood test pkg/ui/tokens/
+blood check kit/tokens/
+blood test kit/tokens/
 ```
