@@ -76,7 +76,7 @@ Components for Blood apps, black and white, drawn by the app itself. The same co
 | macOS | Kit runner and native gallery tested on Apple silicon with Metal |
 | Linux | Kit runner tested on X11 and Wayland with software Vulkan (Mesa lavapipe) |
 | Windows | Win32 gallery tested under Wine with lavapipe, not on a Windows machine |
-| Android | Kit runner tested in the emulator with software Vulkan. The window is in `kit/ui/android`. The app provides its platform bridge. |
+| Android | The window is in `android-host`. The app provides its platform bridge. |
 | iOS | Not tested. |
 
 ## Use it
@@ -91,7 +91,7 @@ For a Linux tray icon, use the same standalone package. From a local FFI-enabled
 
 For in-memory playback, `provide { std.Unsafe } { provide { nako.platform.MediaApi, nako.platform.Media.Live } { ... } }`. `Media.open` takes a player id, bytes and a video flag. `Media.look` returns playback state and the latest RGBA frame. The independent H.264 decoder takes packets, not containers. Both load optional Linux libraries on demand: GStreamer with its app plugin for playback and libavcodec for H.264. On unsupported systems both opens return false.
 
-The kit keeps its window and input APIs. Each window submits its marks, images and shaped text together. Linux uses HarfBuzz and FreeType with Vulkan on X11 or Wayland, macOS uses CoreText with Metal, and Windows uses the renderer’s Win32 host. The Mac host draws emoji and file icons as shaded masks and accepts external pixel uploads, not raw texture handles. Use headless windows for pixel readback. Android uses the same text code with Vulkan, or the CPU without a working driver. Include `android-host`, `renderer/{android,android_vulkan,gfx,host,paint,presenter,recovery,vulkan}` and the kit in the workspace. Depend on `android_host` with `allow_ffi: true`, and link `android`, `dl` and the activity bridge. The bridge builds `kit/ui/android/shell_android.c` and `kit/ui/linux/text_linux.c` and exports `blood_ui_*` and `nako_android_*`.
+The kit keeps its window and input APIs. Each window submits its marks, images and shaped text together. Linux uses HarfBuzz and FreeType with Vulkan on X11 or Wayland, macOS uses CoreText with Metal, and Windows uses the renderer’s Win32 host. The Mac host draws emoji and file icons as shaded masks and accepts external pixel uploads, not raw texture handles. Use headless windows for pixel readback. Android uses the same text code with Vulkan, or the CPU without a working driver. Include `android-host`, `renderer/{android,android_vulkan,gfx,host,paint,presenter,recovery,vulkan}` and the kit in the workspace. Depend on `android_host` with `allow_ffi: true`, and link `android`, `dl` and the activity bridge. The bridge calls `android_host.window` and `android_host.event` with `android_host.Native`. It supplies `ui_android_on_*`, `ui_android_clipboard_*` and 256 zeroed bytes aligned to 8 at `ui_android_state` for the LP64 window. Link `kit/ui/linux/text_linux.c` and `kit/ui/linux/measure_linux.h`, including the cache hooks `ui_measure_note_face` and `ui_measure_forget_text`.
 
 `nako.ui` includes retained controls for `ui.View` alongside `Paper`: actions, icon buttons, menu items, popups, sliders, scroll bars, title bars and resize grips. `file_paths` reads a dropped file list. See `gallery/controls.blood` for the same controls in a browser and a native window.
 

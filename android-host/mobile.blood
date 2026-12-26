@@ -1,0 +1,71 @@
+/// The activity supplies the keyboard, theme and clipboard. Its window is always full screen.
+namespace android_host
+
+@export("blood_ui_set_ime_cursor") pub fn ime(id: u64, cursor: [ui.ImeCursor]) -> u64 needs { Native } {
+    if id != HOST || cursor.len() == 0 { return 0 }
+    Native.field(cursor[0].active != 0)
+    1
+}
+@export("blood_ui_set_theme") pub fn theme(id: u64, light: u64) -> u64 needs { Native } {
+    if id != HOST { return 0 }
+    Native.theme(light != 0)
+    1
+}
+@export("blood_ui_raise") pub fn raise(id: u64, _token: [u8]) -> u64 needs { Native } {
+    if id != HOST { return 0 }
+    Native.raise()
+    1
+}
+@export("blood_ui_clipboard_read") pub fn paste(id: u64, mut out: [u8]) -> u64 needs { Native } {
+    if id == HOST { Native.paste(mut out) } else { 0 }
+}
+@export("blood_ui_clipboard_write") pub fn copy(id: u64, text: [u8]) -> u64 needs { Native } {
+    if id == HOST && Native.copy(text) { 1 } else { 0 }
+}
+@export("blood_ui_window_state") pub fn window_state(_id: u64) -> u64 { 1 }
+@export("blood_ui_ui_scale") pub fn ui_scale(_id: u64) -> f32 { 1.0 }
+@export("blood_ui_set_ui_scale") pub fn set_ui_scale(_id: u64, milli: u64) -> u64 { if milli == 1000 { 1 } else { 0 } }
+
+// Desktop-only operations.
+@export("blood_ui_set_visible") pub fn set_visible(_host: u64, _visible: u64) -> u64 { 0 }
+@export("blood_ui_set_title") pub fn set_title(_host: u64, _title: [u8]) -> u64 { 1 }
+@export("blood_ui_set_window_level") pub fn set_window_level(_host: u64, _level: u64) -> u64 { 0 }
+@export("blood_ui_set_logical_size") pub fn set_logical_size(_host: u64, _w_pt: u32, _h_pt: u32) {}
+@export("blood_ui_set_min_size") pub fn set_min_size(_host: u64, _min_w_pt: f32, _min_h_pt: f32) -> u64 { 1 }
+@export("blood_ui_set_cursor") pub fn set_cursor(_host: u64, _kind: u32) -> u64 { 0 }
+@export("blood_ui_set_overlay_hits") pub fn set_overlay_hits(_host: u64, _rects: [ui.engine.ClipRect], _blocking_len: u64) -> u64 { 1 }
+@export("blood_ui_toggle_fullscreen") pub fn toggle_fullscreen(_host: u64) -> u64 { 0 }
+@export("blood_ui_window_act") pub fn window_act(_host: u64, _act: u64, _edges: u64) -> u64 { 0 }
+@export("blood_ui_gpu_fence") pub fn gpu_fence(_host: u64, _token: u64) -> u64 { 0 }
+@export("blood_ui_field_offsets") pub fn field_offsets(_host: u64, _text: [u8], _size_pt: f32, _face: u64, _bytes: [u64], mut _out: [f32]) -> u64 { 0 }
+@export("blood_ui_drop_point") pub fn drop_point(_host: u64, mut _out: [f32]) -> u64 { 0 }
+@export("blood_ui_pinch") pub fn pinch(_host: u64, mut _out: [f32]) -> u64 { 0 }
+@export("blood_ui_drop_read") pub fn drop_read(_host: u64, mut _out: [u8]) -> u64 { 0 }
+@export("blood_ui_screenshot") pub fn screenshot(_host: u64, _path: [u8]) -> u64 { 0 }
+@export("blood_ui_read_pixels") pub fn read_pixels(_host: u64, mut _dst: [u8]) -> u64 { 0 }
+@export("blood_ui_display_at_pointer") pub fn display_at_pointer(_host: u64, mut _out: [ui.DisplayMetrics]) -> u64 { 0 }
+@export("blood_ui_window_display") pub fn window_display(_host: u64, mut _out: [ui.DisplayMetrics]) -> u64 { 0 }
+@export("blood_ui_register_hotkey") pub fn register_hotkey(_host: u64, _id: u64, _key_code: u64, _mods: u64) -> u64 { 0 }
+@export("blood_ui_unregister_hotkey") pub fn unregister_hotkey(_host: u64, _id: u64) -> u64 { 0 }
+@export("blood_ui_set_glass") pub fn set_glass(_host: u64, _knobs: [ui.GlassKnobs]) -> u64 { 0 }
+@export("blood_ui_upload_external_pixels") pub fn upload_external(_host: u64, _slot: u64, _pixels: [u8], _w: u64, _h: u64, _row_bytes: u64, _order: u64) -> u64 { 0 }
+@export("blood_ui_clear_external_texture") pub fn clear_external(_host: u64, _slot: u64) -> u64 { 0 }
+@export("blood_ui_evict_icon") pub fn evict_icon(_host: u64, _key: [u8]) -> u64 { 0 }
+@export("blood_ui_haptic") pub fn haptic(_host: u64, _kind: u64) -> u64 { 0 }
+@export("blood_ui_set_screen_share_private") pub fn set_screen_share_private(_host: u64, _hidden: u64) -> u64 { 0 }
+@export("blood_ui_set_dock_icon_visible") pub fn set_dock_icon_visible(_host: u64, _visible: u64) -> u64 { 0 }
+@export("blood_ui_panel_has_key_focus") pub fn panel_has_key_focus(_host: u64) -> u64 { 0 }
+@export("blood_ui_panel_origin") pub fn panel_origin(_host: u64, mut _xy_out: [f32]) -> u64 { 0 }
+@export("blood_ui_set_panel_origin") pub fn set_panel_origin(_host: u64, _x: f32, _y: f32) -> u64 { 0 }
+@export("blood_ui_hide_to_app") pub fn hide_to_app(_host: u64, _target_pid: i32) -> u64 { 0 }
+@export("blood_ui_launch_prev_pid") pub fn launch_prev_pid(_host: u64) -> i32 { 0 }
+@export("blood_ui_reload_shaders") pub fn reload_shaders(_host: u64, _msl: [u8]) -> u64 { 0 }
+@export("blood_ui_shader_reload_status") pub fn shader_reload_status(_host: u64, mut _msg_out: [u8]) -> u64 { 0 }
+@export("blood_ui_a11y_update") pub fn a11y_update(_host: u64, _nodes: [ui.engine.A11yNode], _removed: [u64], _text_bytes: [u8], _focus_id: u64, _focus_changed: u64) -> u64 { 0 }
+@export("blood_ui_a11y_announce") pub fn a11y_announce(_host: u64, _text: [u8], _polite: u64) -> u64 { 0 }
+@export("blood_ui_ime_preedit") pub fn ime_preedit(_host: u64, mut _out: [u8]) -> u64 { 0 }
+@export("blood_ui_ime_commit") pub fn ime_commit(_host: u64, mut _out: [u8]) -> u64 { 0 }
+@export("blood_ui_watch_fd") pub fn watch_fd(_host: u64, _fd: i32, _event_kind: u32) -> u64 { 0 }
+@export("blood_ui_rearm_fd") pub fn rearm_fd(_watch: u64) -> u64 { 0 }
+@export("blood_ui_unwatch_fd") pub fn unwatch_fd(_watch: u64) -> u64 { 0 }
+@export("blood_ui_font_features") pub fn font_features(_host: u64, _face: u64, _features: [u8]) -> u64 { 0 }

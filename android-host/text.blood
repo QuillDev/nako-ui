@@ -1,0 +1,45 @@
+namespace android_host
+
+extern service Text {
+    fn create(scale: f32) -> u64 = "ui_text_create";
+    fn scale(t: u64, scale: f32) = "ui_text_set_scale";
+    fn begin(t: u64) = "ui_text_begin_frame";
+    fn forget(t: u64) = "ui_measure_forget_text";
+    fn destroy(t: u64) = "ui_text_destroy";
+    fn shape(t: u64, run: ui.engine.TextRun, n: u32, bytes: [u8], overlay: bool, @ptr mut out: [gfx.GlyphInst], start: u32, cap: u32,
+        @ptr mut clips: [ui.engine.ClipRect], mut count: u32, limit: u32, original: u32) -> u32 = "ui_text_shape";
+    fn dirty(t: u64, mut lo: u32, mut hi: u32) -> bool = "ui_text_take_dirty";
+    fn dirty_colors(t: u64, mut lo: u32, mut hi: u32) -> bool = "ui_text_take_colors";
+    fn atlas(t: u64) -> u64 = "ui_text_atlas";
+    fn colors(t: u64) -> u64 = "ui_text_colors";
+    fn copy(@ptr mut out: [u8], data: u64, size: u64) -> u64 = "memcpy";
+    fn register(t: u64, face: u32, spec: [u8], weight: u32) -> bool = "ui_text_register_face";
+    fn note(t: u64, face: u32, spec: [u8], weight: u32, ok: bool) = "ui_measure_note_face";
+    fn measure(t: u64, scale: f32, text: [u8], size: f32, weight: u32, family: [u8]) -> f32 = "ui_text_measure";
+    fn metrics(t: u64, size: f32, face: u32, @ptr mut out: [f32]) -> bool = "ui_text_font_metrics";
+}
+
+@export("blood_ui_font") pub fn font(id: u64, face: u64, spec: [u8], weight: u64) -> u64 {
+    provide { std.Unsafe } { provide { Native, Text } {
+        let t = locked { mut s => s.text }
+        if id != HOST || t == 0 || face >= 256 { return 0 }
+        let w = std.num.min(weight, 3).to_u32()
+        let ok = Text.register(t, face.to_u32(), spec, w)
+        Text.note(t, face.to_u32(), spec, w, ok)
+        if ok { 1 } else { 0 }
+    } }
+}
+@export("blood_ui_measure_text") pub fn measure(id: u64, text: [u8], size: f32, weight: u64, family: [u8]) -> f32 {
+    provide { std.Unsafe } { provide { Native, Text } {
+        let (t, scale) = locked { mut s => (s.text, s.view.scale) }
+        if id != HOST || t == 0 { return 0.0 }
+        Text.measure(t, scale, text, size, if weight < 256 { weight.to_u32() } else { 0 }, family)
+    } }
+}
+@export("blood_ui_font_metrics") pub fn metrics(id: u64, size: f32, face: u64, mut out: [f32]) -> u64 {
+    provide { std.Unsafe } { provide { Native, Text } {
+        let t = locked { mut s => s.text }
+        if id != HOST || t == 0 || out.len() < 4 || face >= 256 { return 0 }
+        if Text.metrics(t, size, face.to_u32(), mut out) { 4 } else { 0 }
+    } }
+}
