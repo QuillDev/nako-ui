@@ -4,6 +4,7 @@ namespace nako.native
 pub fn run_tray(id: str, title: str, move rows: Vec<str>, argb: [u8], side: i32, stop: std.tasks.CancelToken, press: |u64, move str| -> ())
     needs { TrayHost, std.Unsafe, std.tasks.Tasks }
 {
+    if !(std.os.target() is .Linux) { return }
     let menu = nako.platform.TrayMenu { id: id.clone(), title: title.clone(), rows: move rows }
     let tray = nako.platform.Tray.open(move menu, argb, side) ?? return
     defer tray.close()
