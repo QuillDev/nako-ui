@@ -1,0 +1,162 @@
+/// A StatusNotifierItem with a flat dbusmenu. One owner per connection.
+namespace nako.platform
+
+pub struct TrayMenu {
+    pub id: str
+    pub title: str
+    /// Empty labels are separators. A press returns the one-based row number.
+    pub rows: Vec<str>
+}
+
+pub enum TrayEvent { Idle, Activate(str), Press { row: u64, token: str }, Disconnected }
+
+pub linear struct Tray {
+    priv lib: u64
+    priv d: Dbus
+    priv bus: u64
+    priv menu: TrayMenu
+    priv icon: u64
+    priv side: i32
+    priv token: str = ""
+}
+
+/// The icon is a square of ARGB bytes. No running session bus or library means no tray.
+pub fn Tray.open(move menu: TrayMenu, argb: [u8], side: i32) -> Tray needs { Bus, std.Unsafe } fails { MissingBus } {
+    if !(std.os.target() is .Linux) || side < 1 || side > 256 || argb.len() != (side * side * 4).to_u64() { fail MissingBus {} }
+    if menu.id.contains("\0") || menu.title.contains("\0") || menu.rows.len() > 65535 { fail MissingBus {} }
+    for row in menu.rows { if row.contains("\0") { fail MissingBus {} } }
+    let lib = Bus.load(c"libdbus-1.so.3", 2)
+    if lib == 0 { fail MissingBus {} }
+    errdefer { let _ = Bus.unload(lib) }
+    let d = Dbus.resolve(lib)?
+    let icon = Bus.alloc(argb.len(), 1)
+    if icon == 0 { fail MissingBus {} }
+    errdefer Bus.free(icon)
+    let _ = Bus.copy_in(icon, argb, argb.len())
+    let bus = Bus.connect(d.connect, 0, 0)
+    if bus == 0 { fail MissingBus {} }
+    Bus.exit_on_disconnect(d.exit_on_disconnect, bus, 0)
+    Bus.subscribe(d.subscribe, bus, c"type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.kde.StatusNotifierWatcher'", 0)
+    let tray = Tray { lib, d: move d, bus, menu: move menu, icon, side }
+    tray.register()
+    Bus.flush(tray.d.flush, bus)
+    move tray
+}
+
+pub fn Tray.close(move t: Tray) needs { Bus, std.Unsafe } {
+    let Tray { lib, d, bus, icon, .. } = t
+    Bus.close(d.close, bus)
+    Bus.release(d.release, bus)
+    Bus.free(icon)
+    let _ = Bus.unload(lib)
+}
+
+priv fn Tray.register(t: Tray) needs { Bus, std.Unsafe } {
+    let watcher = c"org.kde.StatusNotifierWatcher"
+    let m = Bus.call(t.d.call, watcher, c"/StatusNotifierWatcher", watcher, c"RegisterStatusNotifierItem")
+    if m == 0 { return }
+    defer Bus.drop_message(t.d.drop_message, m)
+    let .Some(name) = bus_text(Bus.unique_name(t.d.unique_name, t.bus), 256) else { return }
+    let it = Iter {}
+    Bus.write(t.d.write, m, mut it)
+    it.put(t.d, name)
+    Bus.quiet(t.d.quiet, m, 1)
+    let _ = Bus.send(t.d.send, t.bus, m, 0)
+}
+
+/// Re-register if the panel restarts. A compositor's token belongs to the next press only.
+pub fn Tray.wait(mut t: Tray, ms: i32) -> TrayEvent needs { Bus, std.Unsafe } {
+    if Bus.poll(t.d.poll, t.bus, ms) == 0 { return .Disconnected }
+    defer Bus.flush(t.d.flush, t.bus)
+    loop {
+        let m = Bus.pop(t.d.pop, t.bus)
+        if m == 0 { return .Idle }
+        defer Bus.drop_message(t.d.drop_message, m)
+        if Bus.kind(t.d.kind, m) == 1 {
+            if t.answer(m) is .Some(row) {
+                let token = std.mem.replace(mut t.token, "")
+                return if row == 0 { .Activate(move token) } else { .Press { row, token: move token } }
+            }
+        } else if Bus.signal(t.d.signal, m, c"org.freedesktop.DBus", c"NameOwnerChanged") != 0 {
+            let it = Iter {}
+            if Bus.read(t.d.read, m, mut it) != 0 && it.string(t.d) is .Some(name) && name == "org.kde.StatusNotifierWatcher" && it.string(t.d) is .Some(_) && it.string(t.d) is .Some(owner) && owner.len() > 0 { t.register() }
+        }
+    }
+}
+
+priv fn TrayMenu.click(menu: TrayMenu, d: Dbus, mut it: Iter) -> Option<u64> needs { Bus, std.Unsafe } {
+    let .Some(id) = it.integer(d) else { return .None }
+    if id < 1 || id.to_u64() > menu.rows.len() || menu.rows[id.to_u64() - 1].len() == 0 { return .None }
+    if it.string(d) is .Some(action) && action == "clicked" { .Some(id.to_u64()) } else { .None }
+}
+
+priv fn TrayMenu.clicks(menu: TrayMenu, d: Dbus, mut it: Iter) -> Option<u64> needs { Bus, std.Unsafe } {
+    if Bus.type_of(d.type_of, mut it) != ARRAY { return .None }
+    let items = Iter {}
+    Bus.recurse(d.recurse, mut it, mut items)
+    while Bus.type_of(d.type_of, mut items) == RECORD {
+        let event = Iter {}
+        Bus.recurse(d.recurse, mut items, mut event)
+        if menu.click(d, mut event) is .Some(id) { return .Some(id) }
+        let _ = Bus.next(d.next, mut items)
+    }
+    .None
+}
+
+priv fn Iter.no_ids(mut out: Iter, d: Dbus) needs { Bus, std.Unsafe } {
+    let ids = out.begin(d, ARRAY, c"i".as_ptr())
+    out.end(d, mut ids)
+}
+
+priv fn Tray.answer(mut t: Tray, m: u64) -> Option<u64> needs { Bus, std.Unsafe } {
+    let path = bus_text(Bus.path(t.d.path, m), 256) ?? ""
+    let menu = path == "/MenuBar"
+    let item = path == "/StatusNotifierItem"
+    let reply = Bus.reply(t.d.reply, m)
+    if reply == 0 { return .None }
+    let it = Iter {}
+    let out = Iter {}
+    let any = Bus.read(t.d.read, m, mut it) != 0
+    Bus.write(t.d.write, reply, mut out)
+    let pressed: Option<u64> = .None
+    let props = c"org.freedesktop.DBus.Properties"
+    let icon = c"org.kde.StatusNotifierItem"
+    let bar = c"com.canonical.dbusmenu"
+    let known = true
+    if !item && !menu { known = false }
+    else if Bus.method(t.d.method, m, c"org.freedesktop.DBus.Introspectable", c"Introspect") != 0 { out.put(t.d, if menu { MENU_XML } else { ITEM_XML }) }
+    else if Bus.method(t.d.method, m, props, c"Get") != 0 {
+        known = any && it.string(t.d) is .Some(_) && it.string(t.d) is .Some(key) && t.property(mut out, menu, key)
+    } else if Bus.method(t.d.method, m, props, c"GetAll") != 0 { t.properties(mut out, menu) }
+    else if item && Bus.method(t.d.method, m, icon, c"Activate") != 0 { pressed = .Some(0) }
+    else if item && Bus.method(t.d.method, m, icon, c"ProvideXdgActivationToken") != 0 {
+        if any && it.string(t.d) is .Some(value) {
+            if value.len() < 512 { t.token = value.clone() }
+        } else { known = false }
+    } else if menu && Bus.method(t.d.method, m, bar, c"GetLayout") != 0 {
+        if any && it.integer(t.d) is .Some(id) && id >= 0 && id.to_u64() <= t.menu.rows.len() && it.integer(t.d) is .Some(depth) {
+            out.number(t.d, 1, UINT)
+            t.menu.layout(t.d, mut out, id.to_u64(), depth != 0)
+        } else { known = false }
+    } else if menu && Bus.method(t.d.method, m, bar, c"GetGroupProperties") != 0 {
+        if any { t.menu.group(t.d, mut out, mut it) } else { known = false }
+    }
+    else if menu && Bus.method(t.d.method, m, bar, c"Event") != 0 { if any { pressed = t.menu.click(t.d, mut it) } }
+    else if menu && Bus.method(t.d.method, m, bar, c"EventGroup") != 0 {
+        if any { pressed = t.menu.clicks(t.d, mut it) }
+        out.no_ids(t.d)
+    } else if menu && Bus.method(t.d.method, m, bar, c"AboutToShow") != 0 { out.number(t.d, 0, BOOLEAN) }
+    else if menu && Bus.method(t.d.method, m, bar, c"AboutToShowGroup") != 0 { out.no_ids(t.d); out.no_ids(t.d) }
+    else {
+        known = item && (Bus.method(t.d.method, m, icon, c"SecondaryActivate") != 0 || Bus.method(t.d.method, m, icon, c"ContextMenu") != 0 || Bus.method(t.d.method, m, icon, c"Scroll") != 0)
+    }
+    if !known {
+        Bus.drop_message(t.d.drop_message, reply)
+        reply = Bus.error(t.d.error, m, c"org.freedesktop.DBus.Error.UnknownMethod", c"Not here")
+    }
+    if reply != 0 {
+        if Bus.no_reply(t.d.no_reply, m) == 0 { let _ = Bus.send(t.d.send, t.bus, reply, 0) }
+        Bus.drop_message(t.d.drop_message, reply)
+    }
+    pressed
+}

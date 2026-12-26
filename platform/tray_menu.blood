@@ -1,0 +1,142 @@
+namespace nako.platform
+
+// D-Bus iterator type codes, not the delimiters used inside signatures.
+const ARRAY: i32 = 97
+const ENTRY: i32 = 101
+const RECORD: i32 = 114
+const VARIANT: i32 = 118
+const UINT: i32 = 117
+const BOOLEAN: i32 = 98
+
+priv fn Iter.text_property(mut it: Iter, d: Dbus, value: str) needs { Bus, std.Unsafe } {
+    let v = it.begin(d, VARIANT, c"s".as_ptr())
+    v.put(d, value)
+    it.end(d, mut v)
+}
+
+priv fn Iter.entry(mut it: Iter, d: Dbus, name: str, value: str) needs { Bus, std.Unsafe } {
+    let e = it.begin(d, ENTRY)
+    e.put(d, name)
+    e.text_property(d, value)
+    it.end(d, mut e)
+}
+
+priv fn Iter.icon(mut it: Iter, d: Dbus, at: u64, side: i32) needs { Bus, std.Unsafe } {
+    let all = it.begin(d, ARRAY, c"(iiay)".as_ptr())
+    if side > 0 {
+        let image = all.begin(d, RECORD)
+        image.number(d, side); image.number(d, side)
+        let bytes = image.begin(d, ARRAY, c"y".as_ptr())
+        let _ = Bus.array(d.array, mut bytes, 121, [at], side * side * 4)
+        image.end(d, mut bytes)
+        all.end(d, mut image)
+    }
+    it.end(d, mut all)
+}
+
+fn Tray.property(t: Tray, mut it: Iter, menu: bool, key: str) -> bool needs { Bus, std.Unsafe } {
+    if menu {
+        match key {
+            "Version" => {
+                let v = it.begin(t.d, VARIANT, c"u".as_ptr())
+                v.number(t.d, 3, UINT); it.end(t.d, mut v)
+            }
+            "TextDirection" => it.text_property(t.d, "ltr")
+            "Status" => it.text_property(t.d, "normal")
+            "IconThemePath" => {
+                let v = it.begin(t.d, VARIANT, c"as".as_ptr())
+                let icons = v.begin(t.d, ARRAY, c"s".as_ptr())
+                v.end(t.d, mut icons); it.end(t.d, mut v)
+            }
+            _ => return false
+        }
+        return true
+    }
+    match key {
+        "Category" => it.text_property(t.d, "ApplicationStatus")
+        "Id" => it.text_property(t.d, t.menu.id)
+        "Title" => it.text_property(t.d, t.menu.title)
+        "Status" => it.text_property(t.d, "Active")
+        "IconName" => it.text_property(t.d, "")
+        "WindowId" | "ItemIsMenu" => {
+            let window = key == "WindowId"
+            let v = it.begin(t.d, VARIANT, if window { c"i".as_ptr() } else { c"b".as_ptr() })
+            v.number(t.d, 0, if window { 105 } else { BOOLEAN }); it.end(t.d, mut v)
+        }
+        "Menu" => {
+            let v = it.begin(t.d, VARIANT, c"o".as_ptr())
+            v.put(t.d, "/MenuBar", 111); it.end(t.d, mut v)
+        }
+        "IconPixmap" => {
+            let v = it.begin(t.d, VARIANT, c"a(iiay)".as_ptr())
+            v.icon(t.d, t.icon, t.side); it.end(t.d, mut v)
+        }
+        "ToolTip" => {
+            let v = it.begin(t.d, VARIANT, c"(sa(iiay)ss)".as_ptr())
+            let tip = v.begin(t.d, RECORD)
+            tip.put(t.d, ""); tip.icon(t.d, 0, 0); tip.put(t.d, t.menu.title); tip.put(t.d, "")
+            v.end(t.d, mut tip); it.end(t.d, mut v)
+        }
+        _ => return false
+    }
+    true
+}
+
+fn Tray.properties(t: Tray, mut it: Iter, menu: bool) needs { Bus, std.Unsafe } {
+    let keys: Vec<str> = if menu { ["Version", "TextDirection", "Status", "IconThemePath"] } else {
+        ["Category", "Id", "Title", "Status", "WindowId", "IconName", "IconPixmap", "ToolTip", "ItemIsMenu", "Menu"]
+    }
+    let dict = it.begin(t.d, ARRAY, c"{sv}".as_ptr())
+    for key in keys {
+        let entry = dict.begin(t.d, ENTRY)
+        entry.put(t.d, key)
+        let _ = t.property(mut entry, menu, key)
+        dict.end(t.d, mut entry)
+    }
+    it.end(t.d, mut dict)
+}
+
+priv fn TrayMenu.row(menu: TrayMenu, d: Dbus, mut it: Iter, id: u64) needs { Bus, std.Unsafe } {
+    it.number(d, id.to_i32())
+    let dict = it.begin(d, ARRAY, c"{sv}".as_ptr())
+    if id == 0 { dict.entry(d, "children-display", "submenu") }
+    else if menu.rows[id - 1].len() == 0 { dict.entry(d, "type", "separator") }
+    else { dict.entry(d, "label", menu.rows[id - 1]) }
+    it.end(d, mut dict)
+}
+
+fn TrayMenu.layout(menu: TrayMenu, d: Dbus, mut it: Iter, id: u64, deep: bool) needs { Bus, std.Unsafe } {
+    let row = it.begin(d, RECORD)
+    menu.row(d, mut row, id)
+    let children = row.begin(d, ARRAY, c"v".as_ptr())
+    if deep && id == 0 {
+        for i in 0..menu.rows.len() {
+            let v = children.begin(d, VARIANT, c"(ia{sv}av)".as_ptr())
+            menu.layout(d, mut v, i + 1, false)
+            children.end(d, mut v)
+        }
+    }
+    row.end(d, mut children)
+    it.end(d, mut row)
+}
+
+fn TrayMenu.group(menu: TrayMenu, d: Dbus, mut it: Iter, mut request: Iter) needs { Bus, std.Unsafe } {
+    let wanted: Vec<bool> = Vec.filled(menu.rows.len() + 1, false)
+    let some = false
+    if Bus.type_of(d.type_of, mut request) == ARRAY {
+        let ids = Iter {}
+        Bus.recurse(d.recurse, mut request, mut ids)
+        while ids.integer(d) is .Some(id) {
+            some = true
+            if id >= 0 && id.to_u64() < wanted.len() { wanted[id.to_u64()] = true }
+        }
+    }
+    let group = it.begin(d, ARRAY, c"(ia{sv})".as_ptr())
+    for id in 0..wanted.len() {
+        if some && !wanted[id] { continue }
+        let entry = group.begin(d, RECORD)
+        menu.row(d, mut entry, id)
+        group.end(d, mut entry)
+    }
+    it.end(d, mut group)
+}
