@@ -239,7 +239,7 @@ export async function assertAbiSync(repoRoot = resolve(dirname(fileURLToPath(imp
   const a11yConsts = parseBloodConsts(a11y)
   for (const [k, c] of [
     ['checked', 'CHECKED'], ['expanded', 'EXPANDED'], ['selected', 'SELECTED'],
-    ['disabled', 'DISABLED'], ['selectable', 'SELECTABLE'], ['readOnly', 'READ_ONLY'],
+    ['disabled', 'DISABLED'], ['selectable', 'SELECTABLE'], ['readOnly', 'READ_ONLY'], ['secret', 'SECRET'],
   ]) assert.equal(abi.A11Y_FLAG[k], a11yConsts.get(c), `${c} drift`)
   for (const [name, v] of a11yConsts) {
     assert.equal(abi.CTRL_OVERLAY & v, 0, `CTRL_OVERLAY collides with a11y.${name}`)
