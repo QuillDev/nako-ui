@@ -184,6 +184,7 @@ export const A11Y_FLAG = Object.freeze({
   disabled: 8,
   selectable: 16,
   readOnly: 32,
+  secret: 64,
 })
 
 export const FACE = Object.freeze({
