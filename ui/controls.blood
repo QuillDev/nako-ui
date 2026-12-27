@@ -60,3 +60,50 @@ pub fn popup<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f
         }
     }
 }
+
+/// How a dialog sits in the window. `room` keeps it off the window's edges, and `is_low` puts it at the bottom, as a phone's sheet.
+pub struct DialogFrame { pub w: f32, pub gap: f32 = 0.0, pub room: ui.Insets, pub is_low: bool = false, pub dim: Option<ui.Color>, pub look: ui.Style }
+
+/// A panel over the whole window. Escape or a press outside sends `close`.
+pub fn dialog<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, own: DialogFrame, move close: Msg, body: |mut ui.View<Msg>| -> ()) {
+    v.stack(key, ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: own.look.blocks_input, bg: own.dim }) }) { mut v =>
+        v.key(.Escape, ui.Mods {}, close.clone())
+        v.rect("behind", ui.Box { h: .Fill, style: v.style(ui.Style { tab_stop: .Skip, bg: .Some(ui.Color.clear()) }) })
+        v.on_click(close.clone())
+        v.decorative()
+        v.col("place", ui.Box { h: .Fill, align: .Center, justify: if own.is_low { .End } else { .Center }, pad: own.room }) { mut v =>
+            v.col("panel", ui.Box { w: .Fixed(own.w), gap: own.gap, style: v.style(ui.Style { overlay: true, ..own.look }) }) { mut v =>
+                // A panel that fills the window blocks the shortcut declared behind it.
+                v.key(.Escape, ui.Mods {}, close.clone())
+                body(mut v)
+            }
+        }
+    }
+}
+
+/// Where a menu `h` points tall opens from its button: under it, or over it when that would pass `floor`.
+pub fn menu_top(button: ui.Rect, h: f32, floor: f32) -> f32 {
+    let below = button.y + button.h + 4.0
+    if below + h > floor - 8.0 { std.num.max(button.y - h - 4.0, 8.0) } else { below }
+}
+
+/// A bar filled to `part`, from 0 to 1.
+pub fn meter<Msg>(mut v: ui.View<Msg>, key: str, size: ui.Size, part: f32, track: Option<ui.Color>, fill: Option<ui.Color>) {
+    v.stack(key, ui.Box.fixed(size.w, size.h)) { mut v =>
+        v.decorative()
+        v.rect("track", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: v.style(ui.Style { bg: track, radius: size.h / 2.0 }) })
+        v.rect("fill", ui.Box { w: .Fixed(size.w * std.num.clamp(part, 0.0, 1.0)), h: .Fixed(size.h), style: v.style(ui.Style { bg: fill, radius: size.h / 2.0 }) })
+    }
+}
+
+/// `look` is the track's. Its padding is the space around the knob.
+pub struct SwitchLook { pub size: ui.Size, pub knob: ui.Size, pub ink: Option<ui.Color>, pub look: ui.Style }
+
+/// An on and off switch. Without `msg` it only shows its state, inside a row that takes the press or while it is off limits.
+pub fn switch<Msg>(mut v: ui.View<Msg>, key: str, label: str, is_on: bool, own: SwitchLook, move msg: Option<Msg>) {
+    v.row(key, ui.Box { w: .Fixed(own.size.w), h: .Fixed(own.size.h), align: .Center, justify: if is_on { .End } else { .Start }, style: v.style(own.look) }) { mut v =>
+        if move msg is .Some(send) { v.on_click(move send) }
+        if label.len() > 0 { v.describe(if is_on { ui.CHECKED } else { 0 }, label) }
+        v.rect("knob", ui.Box { w: .Fixed(own.knob.w), h: .Fixed(own.knob.h), style: v.style(ui.Style { bg: own.ink, radius: own.knob.h / 2.0 }) })
+    }
+}

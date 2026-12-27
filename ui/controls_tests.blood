@@ -47,3 +47,11 @@ test "dragging the scrollbar to the end scrolls only its page and releasing stop
     let _ = bars.update([a, bars.items[1]], 2) { _, to, _ => .Some(to) }
     assert bars.items[1].at == 300.0
 }
+
+test "a menu opens under its button, over it near the bottom, and never off the top" {
+    let button = ui.Rect.new(10.0, 300.0, 40.0, 30.0)
+    assert menu_top(button, 100.0, 600.0) == 334.0
+    assert menu_top(button, 100.0, 442.0) == 334.0
+    assert menu_top(button, 100.0, 441.0) == 196.0
+    assert menu_top(button, 400.0, 600.0) == 8.0
+}
