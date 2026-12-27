@@ -436,6 +436,27 @@ UI_LINUX_INTERNAL void x11_move(LinuxShell *s, float x, float y) {
     xcb_flush(s->xcb);
 }
 
+// The outer corner, as x11_move takes it. The window manager's border is outside our own window.
+UI_LINUX_INTERNAL bool x11_place(LinuxShell *s, float *xy) {
+    xcb_translate_coordinates_reply_t *at = xcb_translate_coordinates_reply(
+        s->xcb, xcb_translate_coordinates(s->xcb, s->xwin, s->xroot, 0, 0), NULL);
+    if (!at) return false;
+    int32_t x = at->dst_x, y = at->dst_y;
+    free(at);
+    xcb_get_property_reply_t *r = xcb_get_property_reply(
+        s->xcb, xcb_get_property(s->xcb, 0, s->xwin, intern(s->xcb, "_NET_FRAME_EXTENTS"), XCB_ATOM_CARDINAL, 0u, 4u), NULL);
+    if (r && r->format == 32u && xcb_get_property_value_length(r) == 16) {
+        const uint32_t *edge = xcb_get_property_value(r); // left, right, top, bottom
+        x -= (int32_t)edge[0];
+        y -= (int32_t)edge[2];
+    }
+    free(r);
+    float es = effective_scale(s);
+    xy[0] = (float)x / es;
+    xy[1] = (float)y / es;
+    return true;
+}
+
 UI_LINUX_INTERNAL uint64_t x11_raise(LinuxShell *s) {
     // 2 says a person asked, as a pager or a tray does.
     x11_ask_manager(s, intern(s->xcb, "_NET_ACTIVE_WINDOW"), (uint32_t[5]){ 2u });
