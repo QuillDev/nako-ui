@@ -2,5 +2,4 @@
 Package {
     name: "nako.ui"
     caps: []
-    deps: [Dep { name: "ui", allow_ffi: true }]
 }

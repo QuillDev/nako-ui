@@ -1,0 +1,58 @@
+/// What a paper looks like, as plain marks in the order they are drawn. A host needs nothing else to show it.
+namespace nako.ui
+
+/// Every mark shows only inside its `clip`. Colors are plain 0xRRGGBB.
+@derive(std.Json)
+pub enum Mark {
+    Box { at: Spot, clip: Spot, fill: u32, alpha: f32, radius: f32, border: u32, line: f32 }
+    Text { at: Spot, clip: Spot, text: str, size: f32, face: u8, ink: u32, align: Align }
+    /// Addresses to try in order, then letters. With `is_stamp` it is a shape filled with `ink`.
+    Picture { at: Spot, clip: Spot, sources: str, letters: str, ink: u32, is_stamp: bool }
+    /// `scale` is how much larger than its own units the path is drawn. `dash` is a dash and a gap, or nothing.
+    Path { at: Spot, clip: Spot, path: str, width: f32, scale: f32, dash: str, ink: u32 }
+    /// Something that is still loading.
+    Bar { at: Spot, clip: Spot, radius: f32, ink: u32 }
+}
+
+priv fn Words.mark(w: Words, t: Theme, clip: Spot) -> Mark {
+    let ink = t.rgb(w.look.ink)
+    let kind = if w.text.len() < 3 || w.text.byte(0) != 238u8 || w.text.byte(1) != 128u8 { 0u8 } else { w.text.byte(2) }
+    if kind < 128u8 || kind > 131u8 { return .Text { at: w.at, clip, text: w.text.clone(), size: w.look.size, face: w.look.face, ink, align: w.look.align } }
+    let own = w.text[3..w.text.len()].clone()
+    if kind == 131u8 { return .Bar { at: w.at, clip, radius: std.f32.min(w.at.h / 2.0, 14.0), ink } }
+    if kind == 130u8 { return .Path { at: w.at, clip, path: own, width: 2.0, scale: w.at.w / 24.0, dash: "", ink } }
+    let parts = own.split("|")
+    let last = parts[parts.len() - 1].clone()
+    if kind == 129u8 { return .Path { at: w.at, clip, path: last, width: (std.num.parse_f64(parts[0]) ?? 1.0).to_f32(), scale: 1.0, dash: parts[1].clone(), ink } }
+    let sources = own[0..own.len() - last.len() - 1].clone()
+    let is_stamp = sources.starts_with("ink:")
+    .Picture { at: w.at, clip, sources: if is_stamp { sources[4..sources.len()].clone() } else { sources }, letters: last, ink, is_stamp }
+}
+
+/// Everything to draw, from the bottom up. `stage` adds what is under the pointer, focused or sliding.
+pub fn Paper.marks<Msg>(p: Paper<Msg>, stage: Stage) -> Vec<Mark> {
+    let t = p.theme
+    let out: Vec<Mark> = []
+    for r in 0..p.regions.len() {
+        let one = p.regions[r]
+        let clip = one.at
+        for b in one.blocks { out.push(.Box { at: b.at, clip, fill: t.rgb(b.fill), alpha: b.alpha, radius: b.radius, border: t.rgb(b.border ?? 0u32), line: b.line }) }
+        for w in one.words { out.push(w.mark(t, clip)) }
+        for s in one.slides {
+            let now = stage.slide(s.label, s.picked.to_f32())
+            let (x, y, w, h) = (s.at.x + 3.0, s.at.y + 3.0, (s.at.w - 6.0) / s.words.len().to_f32(), s.at.h - 6.0)
+            out.push(.Box { at: spot(x + now * w, y, w, h), clip, fill: t.rgb(ACCENT), alpha: 1.0, radius: h / 2.0, border: 0, line: 0.0 })
+            for i in 0..s.words.len() {
+                let is_covered = std.f32.abs(i.to_f32() - now) < 0.5
+                out.push(.Text { at: spot(x + i.to_f32() * w, y, w, h), clip, text: s.words[i].clone(), size: 14.0, face: REGULAR, ink: t.rgb(if is_covered { ON_ACCENT } else { GREY }), align: .Center })
+            }
+        }
+        for i in 0..one.presses.len() {
+            let b = one.presses[i]
+            if stage.hover == .Some((r, i)) && b.over is .Some(rgb) { out.push(.Box { at: b.at, clip, fill: t.rgb(rgb), alpha: if stage.held == stage.hover { 0.14 } else { 0.08 }, radius: b.radius, border: 0, line: 0.0 }) }
+            // The ring sits just outside, so it shows around a filled button too.
+            if stage.has_ring && stage.focus == b.label { out.push(.Box { at: b.at.middle(b.at.w + 6.0, b.at.h + 6.0), clip: p.regions[0].at, fill: 0, alpha: 0.0, radius: b.radius + 3.0, border: t.rgb(INK), line: 2.0 }) }
+        }
+    }
+    out
+}

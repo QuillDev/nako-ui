@@ -1,4 +1,4 @@
-/// What an app asks the browser to do: "fetch", "go", "replace", "back", "copy", "download", "focus", "blur" and the others `js/input.js` lists.
+/// What an app asks the browser to do: "fetch", "go", "replace", "back", "copy", "download", "focus", "blur" and the others `js/page.js` lists.
 namespace nako.web
 
 @derive(std.Json)

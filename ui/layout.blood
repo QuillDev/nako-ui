@@ -52,3 +52,9 @@ pub fn Flow.next(mut f: Flow, w: f32) -> Spot {
 }
 pub fn Flow.took(mut f: Flow, h: f32) { f.tall = std.f32.max(f.tall, h) }
 pub fn Flow.height(f: Flow) -> f32 { f.down + f.tall }
+
+/// Keeps a popup within the sides of a window. Returns where it starts and how wide it is.
+fn popup_width(room: f32, x: f32, width: f32) -> (f32, f32) {
+    let w = std.num.clamp(width, 0.0, std.num.max(0.0, room - 16.0))
+    (std.num.max(std.num.min(x, room - w - 8.0), 8.0), w)
+}

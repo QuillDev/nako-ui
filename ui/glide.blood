@@ -1,0 +1,29 @@
+/// A value on its way somewhere. It speeds up and settles without passing its end, and can be sent elsewhere halfway.
+namespace nako.ui
+
+/// How quickly it gets there: about 98% of the way after 6 / PULL seconds.
+priv const PULL: f32 = 26.0
+
+@derive(Copy)
+pub struct Glide { to: f32, from: f32, speed: f32 = 0.0, began: u64 = 0 }
+
+pub fn Glide.rest(at: f32) -> Glide { Glide { to: at, from: at } }
+pub fn Glide.target(g: Glide) -> f32 { g.to }
+/// Where it is and how fast it moves, per second.
+priv fn Glide.now(g: Glide, now_ns: u64) -> (f32, f32) {
+    if now_ns <= g.began { return (g.from, g.speed) }
+    let t = (now_ns - g.began).to_f32() / 1000000000.0
+    let gap = g.from - g.to
+    let push = g.speed + PULL * gap
+    let fade = std.f32.exp(0.0 - PULL * t)
+    let left = (gap + push * t) * fade
+    if std.f32.abs(left) < 0.001 && t > 0.05 { return (g.to, 0.0) }
+    (g.to + left, (push - PULL * (gap + push * t)) * fade)
+}
+pub fn Glide.at(g: Glide, now_ns: u64) -> f32 { g.now(now_ns).0 }
+/// Goes somewhere else from where it is, keeping its speed.
+pub fn Glide.go(mut g: Glide, to: f32, now_ns: u64) {
+    let (at, speed) = g.now(now_ns)
+    g = Glide { to, from: at, speed, began: now_ns }
+}
+pub fn Glide.snap(mut g: Glide, to: f32) { g = Glide.rest(to) }

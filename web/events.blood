@@ -1,4 +1,4 @@
-/// What the browser tells an app, by number. `js/input.js` has the same list.
+/// What the browser tells an app, by number. `js/page.js` has the same list.
 namespace nako.web
 
 pub const KEY: u32 = 1
@@ -27,3 +27,9 @@ pub const PREPARED: u32 = 19
 pub const THEME: u32 = 20
 /// What the app asked to "remember" last time, such as how wide a sidebar is.
 pub const REMEMBERED: u32 = 21
+/// The press was called off, such as by a finger that started to scroll.
+pub const CANCEL: u32 = 22
+/// The label of the field with the keyboard, or nothing.
+pub const FOCUS: u32 = 23
+/// A field's key and its new text, on two lines.
+pub const TYPED: u32 = 24

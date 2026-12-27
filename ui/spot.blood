@@ -1,7 +1,7 @@
 /// Places on the canvas, in window coordinates.
 namespace nako.ui
 
-@derive(Copy)
+@derive(Copy, std.Json)
 pub struct Spot { pub x: f32 = 0.0, pub y: f32 = 0.0, pub w: f32 = 0.0, pub h: f32 = 0.0 }
 pub fn spot(x: f32, y: f32, w: f32, h: f32) -> Spot { Spot { x, y, w, h } }
 pub fn Spot.has(s: Spot, x: f32, y: f32) -> bool { x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h }

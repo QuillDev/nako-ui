@@ -4,6 +4,5 @@ export const app = {
     if (!answer.ok) throw Error("Couldn't load. Refresh to try again.")
     return new Uint8Array(await answer.arrayBuffer())
   }),
-  keep: 'nako-blood-ui',
-  start() {},
+  keep: 'nako-ui',
 }

@@ -6,7 +6,7 @@ priv const PANEL: str = "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V
 /// How wide it is and whether it is shut, which an app can keep. `grab` is how far from the edge a drag took hold, and `was` how wide it was then.
 pub struct Sidebar { pub w: f32 = 200.0, pub is_shut: bool = false, pub least: f32 = 160.0, pub most: f32 = 400.0, pub shut_w: f32 = 52.0, pub grab: Option<f32> = .None, pub was: f32 = 200.0, pub is_near: bool = false,
     /// How far open it is while it slides, from 0 to 1. A host without a clock never sets it, and there it switches at once.
-    pub slide: Option<ui.motion.Track> = .None, pub open: Option<f32> = .None, pub is_toggled: bool = false }
+    pub slide: Option<Glide> = .None, pub open: Option<f32> = .None, pub is_toggled: bool = false }
 
 /// How much of a window it takes. It never covers more than half.
 pub fn Sidebar.width(s: Sidebar, window_w: f32) -> f32 { std.f32.floor(s.shut_w + (s.open_width(window_w) - s.shut_w) * s.openness()) }
@@ -25,14 +25,13 @@ pub fn Sidebar.toggle(mut s: Sidebar) {
 /// Moves a slide on. Call it before drawing, on every frame while `is_sliding`. Only `toggle` slides: a drag, a kept state and reduced motion switch at once. True when it has to be drawn again.
 pub fn Sidebar.tick(mut s: Sidebar, now_ns: u64, is_reduced: bool) -> bool {
     let to: f32 = if s.is_shut { 0.0 } else { 1.0 }
-    let track = s.slide ?? ui.motion.Track.rest(to)
+    let track = s.slide ?? Glide.rest(to)
     if is_reduced || s.grab is .Some(_) { track.snap(to) } else if track.target() != to {
-        if s.is_toggled { track.retarget(to, .Spring(ui.motion.SETTLE.enter), now_ns) } else { track.snap(to) }
+        if s.is_toggled { track.go(to, now_ns) } else { track.snap(to) }
     }
     s.is_toggled = false
     let was = s.openness()
-    // A spring can pass its end by a hair.
-    s.open = .Some(std.f32.max(0.0, std.f32.min(1.0, track.sample(now_ns).x)))
+    s.open = .Some(std.f32.max(0.0, std.f32.min(1.0, track.at(now_ns))))
     s.slide = .Some(track)
     s.openness() != was
 }

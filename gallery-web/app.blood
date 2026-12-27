@@ -1,18 +1,16 @@
 /// The gallery in a browser. The pages are the same ones the native window shows.
 namespace gallery.web
 
-pub struct App { pub g: gallery.Gallery = gallery.Gallery { has_host_marks: true }, pub text: ui.TextSizes = ui.TextSizes {}, pub is_dirty: bool = true, pub asks: Vec<nako.web.Ask> = [], pub side: str = "", pub cursor: str = "" }
+pub struct App { pub g: gallery.Gallery = gallery.Gallery { has_host_marks: true }, pub text: nako.ui.TextSizes = nako.ui.TextSizes {}, pub stage: nako.ui.Stage = nako.ui.Stage {}, pub is_reduced: bool = false, pub is_dirty: bool = true, pub asks: Vec<nako.web.Ask> = [], pub side: str = "", pub cursor: str = "", is_sized: bool = false, shown: str = "" }
 
-impl ui.App<gallery.Msg> for App {
-    fn draw(s: App, mut v: ui.View<gallery.Msg>) { s.g.draw(mut v) }
-    fn on(mut s: App, msg: gallery.Msg, mut _cmds: ui.Cmds<gallery.Msg>) {
-        let (before, was_dark) = (s.g.over.clone(), s.g.is_dark)
-        s.g.on(msg.clone())
-        s.is_dirty = true
-        s.remember()
-        if s.g.is_dark != was_dark { s.asks.push(nako.web.Ask { kind: "theme", at: if s.g.is_dark { "dark" } else { "light" } }) }
-        if s.g.over == "list" && before != "list" { s.asks.push(nako.web.Ask { kind: "focus", at: "Search list" }) }
-    }
+/// Does what a button, a key or a field asks for.
+fn App.on(mut s: App, msg: gallery.Msg) {
+    let (before, was_dark) = (s.g.over.clone(), s.g.is_dark)
+    s.g.on(msg)
+    s.is_dirty = true
+    s.remember()
+    if s.g.is_dark != was_dark { s.asks.push(nako.web.Ask { kind: "theme", at: if s.g.is_dark { "dark" } else { "light" } }) }
+    if s.g.over == "list" && before != "list" { s.asks.push(nako.web.Ask { kind: "focus", at: "Search list" }) }
 }
 
 /// Keeps the sidebar's width once it changes.
@@ -45,7 +43,13 @@ pub fn App.focused(mut s: App, label: str) { if s.g.focused(label) { s.is_dirty 
 /// Returns 0 when nothing came of an event.
 pub fn App.event(mut s: App, kind: u32, mods: u32, a: f32, b: f32, c: f32, d: f32, text: str) -> u32 {
     let used = match kind {
-        nako.web.SIZE => { s.g.window = nako.ui.spot(0.0, 0.0, a, b); true }
+        nako.web.SIZE => {
+            // A small window starts with the sidebar out of the way.
+            if !s.is_sized && a < 700.0 { s.g.side.is_shut = true }
+            s.is_sized = true
+            s.g.window = nako.ui.spot(0.0, 0.0, a, b)
+            true
+        }
         nako.web.THEME => { s.g.is_dark = a > 0.0; true }
         nako.web.WHEEL => s.g.wheel(a, b, c, d)
         nako.web.DOWN => s.g.down(a, b, (mods & 2u32) != 0u32, d > 0.0)
@@ -62,4 +66,38 @@ pub fn App.event(mut s: App, kind: u32, mods: u32, a: f32, b: f32, c: f32, d: f3
     s.is_dirty = true
     // A map or color drag owns the finger instead of scrolling the page.
     if kind == nako.web.DOWN && (s.g.zoom.grab is .Some(_) || s.g.over == "color") { 2u32 } else { 1u32 }
+}
+
+/// A press goes to the buttons first, and what they leave to the page's own drags.
+fn App.take(mut s: App, kind: u32, mods: u32, a: f32, b: f32, c: f32, d: f32, text: str) -> u32 {
+    let msg: Option<gallery.Msg> = .None
+    match kind {
+        nako.web.DOWN => s.stage.down(s.g.paper, a, b)
+        nako.web.MOVE => { if s.stage.point(s.g.paper, a, b) { s.is_dirty = true } }
+        nako.web.LEAVE => { let _ = s.stage.point(s.g.paper, -1.0, -1.0) }
+        nako.web.UP => { msg = s.stage.up(s.g.paper, a, b) }
+        nako.web.CANCEL => { s.stage.cancel(); return 1 }
+        nako.web.FOCUS => { if !text.is_empty() { s.stage.focus = text.clone() }; s.focused(text); return 1 }
+        nako.web.TYPED => { let cut = text.find("\n") ?? text.len(); s.on(.Typed { key: text[0..cut].clone(), text: text[std.num.min(cut + 1, text.len())..text.len()].clone() }); return 1 }
+        nako.web.KEY => {
+            let cut = text.find("\n") ?? text.len()
+            let key = text[0..cut].clone()
+            if s.stage.has_ring && s.stage.focus == "Level" && s.g.level.key(key) { s.is_dirty = true; return 1 }
+            let done = s.stage.key(s.g.paper, key, (mods & 2) != 0)
+            if done.msg is .Some(m) { s.on(m.clone()) }
+            if done.took { s.is_dirty = true; return 1 }
+        }
+        _ => ()
+    }
+    let used = s.event(kind, mods, a, b, c, d, text)
+    if msg is .Some(m) { s.on(m.clone()); return 1 }
+    used
+}
+
+fn App.frame(mut s: App, now: u64) -> str {
+    if s.g.side.tick(now, s.is_reduced) { s.is_dirty = true }
+    if s.is_dirty { s.compose() }
+    let moves = s.stage.tick(s.g.paper, now, s.is_reduced) || s.g.side.is_sliding()
+    let _ = s.stage.point(s.g.paper, s.g.pointer_x, s.g.pointer_y)
+    std.json.encode(Shown { marks: s.g.paper.marks(s.stage), controls: s.g.paper.controls(), focus: s.stage.focus.clone(), moves, asks: std.mem.replace(mut s.asks, []) })
 }

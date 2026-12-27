@@ -1,0 +1,52 @@
+/// Text sizes from a table of character widths, which each host measures once per face when its window opens.
+namespace nako.ui
+
+const FIRST: u64 = 32
+const GLYPHS: u64 = 95
+
+/// Widths of the printable ASCII characters at 1 pt, for the regular, medium, semibold and bold faces in turn.
+pub struct TextSizes { pub widths: Vec<f32> = [] }
+
+pub fn TextSizes.span(t: TextSizes, bytes: [u8], from: u64, to: u64, face: u8, pt: f32) -> f32 {
+    let row = (if face < 4u8 { face.to_u64() } else { 0u64 }) * GLYPHS
+    let sum: f32 = 0.0
+    for i in from..to {
+        let b = bytes[i]
+        // The later bytes of a longer character add nothing.
+        if b & 0xc0u8 == 0x80u8 { continue }
+        let at = row + (if b >= 32u8 && b < 127u8 { b.to_u64() - FIRST } else { 65u64 })
+        sum += if at < t.widths.len() { t.widths[at] } else { 0.6 }
+    }
+    sum * pt
+}
+
+pub fn TextSizes.width(t: TextSizes, text: str, face: u8, pt: f32) -> f32 {
+    let bytes: [u8] = text
+    t.span(bytes, 0u64, bytes.len(), face, pt)
+}
+
+/// Where each line of `text` ends when no line is wider than `width`. A word longer than a line keeps its own.
+pub fn TextSizes.lines(t: TextSizes, text: str, face: u8, pt: f32, width: f32) -> Vec<(u64, u64)> {
+    let bytes: [u8] = text
+    let n = bytes.len()
+    let out: Vec<(u64, u64)> = []
+    let (start, end, at) = (0u64, 0u64, 0u64)
+    while at < n {
+        let next = at
+        while next < n && bytes[next] == 32u8 { next += 1 }
+        while next < n && bytes[next] != 32u8 {
+            next += 1
+            // Like a browser, a line can end after a hyphen inside a word.
+            if bytes[next - 1] == 45u8 && next > at + 1 && next < n && bytes[next - 2] != 32u8 && bytes[next] != 32u8 { break }
+        }
+        if end > start && t.span(bytes, start, next, face, pt) > width {
+            out.push((start, end))
+            start = at
+            while start < n && bytes[start] == 32u8 { start += 1 }
+        }
+        end = next
+        at = next
+    }
+    if end > start { out.push((start, end)) }
+    out
+}

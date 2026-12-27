@@ -1,11 +1,11 @@
 /// Every component in its main states. All names and figures are made up.
 namespace gallery
 
-pub enum Msg { Accent(u64), Level(f32), Typed { key: str, text: str }, Press { what: str }, Pick { index: u64 }, Sort { column: u64 } }
+pub enum Msg { Accent(u64), Typed { key: str, text: str }, Press { what: str }, Pick { index: u64 }, Sort { column: u64 } }
 
 pub struct Gallery {
     pub paper: nako.ui.Paper<Msg> = nako.ui.Paper<Msg> {}
-    pub text: ui.TextSizes = ui.TextSizes {}
+    pub text: nako.ui.TextSizes = nako.ui.TextSizes {}
     pub window: nako.ui.Spot = nako.ui.Spot { x: 0.0, y: 0.0, w: 1200.0, h: 900.0 }
     pub has_host_marks: bool = false
     pub scroll: nako.ui.Scrolls = nako.ui.Scrolls {}
@@ -17,8 +17,7 @@ pub struct Gallery {
     pub zoom: nako.ui.PanZoom = nako.ui.PanZoom {}
     options: MapOptions = MapOptions {}
     notice: str = ""
-    level: f32 = 0.5
-    controls: nako.ui.Spot = nako.ui.Spot {}
+    pub level: nako.ui.Slider = nako.ui.Slider { label: "Level", part: 0.5 }
     pub is_yes: bool = true
     pub tab: u64 = 0
     pub over: str = ""
@@ -69,7 +68,6 @@ fn press(what: str) -> Msg { Msg.Press { what: what.clone() } }
 pub fn Gallery.on(mut g: Gallery, msg: Msg) {
     match msg {
         Msg.Accent(index) => { g.accent = index }
-        Msg.Level(value) => { g.level = value; g.over = "" }
         Msg.Typed { key, text } => { if key == "color" { g.picker.write(text) } else if key == "search" { g.search = text.clone(); g.list.active = 0 } else { let label = if g.typed is .Some(own) { own.label.clone() } else { "" }; g.typed = .Some(nako.ui.Draft { key: key.clone(), label, text: text.clone(), was: "", problem: g.problem(key, text) }) } }
         Msg.Pick { index } => { g.picked = index; g.over = "" }
         Msg.Sort { .. } => { g.is_down = !g.is_down }
@@ -77,7 +75,7 @@ pub fn Gallery.on(mut g: Gallery, msg: Msg) {
             "yes" => { g.is_yes = true }
             "no" => { g.is_yes = false }
             "list" | "dialog" | "drawer" => { g.over = what.clone(); g.list.seeks = true; g.search = "" }
-            "levels" => { g.over = "levels" }
+            "level" => ()
             "color" => { g.picker = nako.ui.ColorPicker.new(g.color); g.over = "color" }
             "apply" => { if g.picker.rgb() is .Some(rgb) { g.color = rgb; g.over = "" } }
             "close" => { g.over = "" }
@@ -128,6 +126,16 @@ priv fn Gallery.apply(mut g: Gallery) {
 
 priv fn Gallery.jump(mut g: Gallery, i: u64) { if i < g.tops.len() { g.scroll.set("page", nako.ui.Offset { x: 0.0, y: g.tops[i] }) } }
 
+/// A row that goes on below when something doesn't fit. `down` is how much taller that made it.
+struct Lines { at: nako.ui.Spot, gap: f32 = 12.0, used: f32 = 0.0, down: f32 = 0.0 }
+fn Lines.next(mut l: Lines, wish: f32) -> nako.ui.Spot {
+    let w = std.f32.min(wish, l.at.w)
+    if l.used > 0.0 && l.used + w > l.at.w { l.down += l.at.h + 10.0; l.used = 0.0 }
+    let own = nako.ui.spot(l.at.x + l.used, l.at.y + l.down, w, l.at.h)
+    l.used += w + l.gap
+    own
+}
+
 fn Gallery.head(mut g: Gallery, c: nako.ui.Spot, text: str) { g.paper.write(c, text, nako.ui.Type { size: 16.0, face: nako.ui.SEMIBOLD }) }
 
 pub fn Gallery.compose(mut g: Gallery) {
@@ -142,7 +150,7 @@ pub fn Gallery.compose(mut g: Gallery) {
     let moved = g.scroll.area("page", room, 0.0, g.page_h)
     let page = nako.ui.Column { at: nako.ui.spot(room.x + 24.0, 16.0 - moved.y, room.w - 48.0, full.h), gap: 16.0 }
     g.tops = []
-    let bar = nako.ui.Row { at: page.next(36.0) }
+    let bar = Lines { at: page.next(36.0), gap: 8.0 }
     if bar.at.w >= 960.0 { g.paper.write(bar.next(268.0), "Nako UI gallery, made-up data", nako.ui.Type { size: 16.0, face: nako.ui.SEMIBOLD }) }
     g.paper.button(bar.next(136.0), nako.ui.Button { label: "Forms & zoom" }, press("forms"))
     g.paper.button(bar.next(84.0), nako.ui.Button { label: "Skin", is_on: g.is_skinned }, press("skin"))
@@ -150,34 +158,38 @@ pub fn Gallery.compose(mut g: Gallery) {
     let themes: [Msg; 2] = [press("light"), press("dark")]
     g.paper.segments(bar.next(140.0), nako.ui.Segments { label: "Theme", words: ["Light", "Dark"], picked: if g.is_dark { 1 } else { 0 } }, themes)
     g.paper.swatches(bar.next(180.0), "Accent", ACCENTS, g.accent, pick_accent)
+    page.skip(bar.down)
     if g.is_skinned { g.paper.skin = .Some(nako.ui.ControlSkin {}) }
     g.paper.is_loading = g.is_loading
 
     let title = page.next(24.0)
     g.tops.push(title.y + moved.y - 16.0)
     g.head(title, "Buttons and picks")
-    let row = nako.ui.Row { at: page.next(36.0), gap: 12.0 }
+    let row = Lines { at: page.next(36.0) }
     g.paper.button(row.next(110.0), nako.ui.Button { label: "Main", kind: .Main }, press("main"))
     g.paper.button(row.next(110.0), nako.ui.Button { label: "Quiet" }, press("quiet"))
     g.paper.button(row.next(110.0), nako.ui.Button { label: "Plain", kind: .Plain }, press("plain"))
     g.paper.button(row.next(110.0), nako.ui.Button { label: "Outline", kind: .Outline, icon: "M5 12h14M12 5v14" }, press("outline"))
-    g.paper.icon_button(row.next(36.0), nako.ui.IconButton { label: "Search", icon: "m21 21-4.34-4.34M19 11a8 8 0 1 1-16 0a8 8 0 0 1 16 0" }, press("icon"))
-    g.paper.explain(nako.ui.spot(row.x() - 48.0, row.at.y, 36.0, 36.0), "Finds a fruit by its name")
+    let search = row.next(36.0)
+    g.paper.icon_button(search, nako.ui.IconButton { label: "Search", icon: "m21 21-4.34-4.34M19 11a8 8 0 1 1-16 0a8 8 0 0 1 16 0" }, press("icon"))
+    g.paper.explain(search, "Finds a fruit by its name")
     g.paper.button(row.next(120.0), nako.ui.Button { label: "Open dialog" }, press("dialog"))
     g.paper.button(row.next(120.0), nako.ui.Button { label: "Open drawer" }, press("drawer"))
     g.paper.write(row.next(120.0), "${g.presses} presses", nako.ui.Type { size: 14.0, ink: nako.ui.GREY })
-    let choices = nako.ui.Row { at: page.next(36.0), gap: 12.0 }
+    page.skip(row.down)
+    let choices = Lines { at: page.next(36.0) }
     let picks: [Msg; 2] = [press("yes"), press("no")]
     g.paper.segments(choices.next(120.0), nako.ui.Segments { label: "Ripe", words: ["Yes", "No"], picked: if g.is_yes { 0 } else { 1 } }, picks)
     g.paper.nav_item(choices.next(110.0), nako.ui.NavItem { label: "First tab", is_on: g.tab == 0 }, press("tab 0"))
     g.paper.nav_item(choices.next(110.0), nako.ui.NavItem { label: "Second tab", is_on: g.tab == 1 }, press("tab 1"))
-    g.controls = choices.next(360.0)
-    if g.is_loading { g.paper.bar(g.controls) }
+    g.paper.slider(choices.next(160.0), mut g.level, press("level"))
+    g.paper.write(choices.next(60.0), "${nako.ui.digits(g.level.part.to_f64() * 100.0, 0, false)}%", nako.ui.Type { size: 14.0, ink: nako.ui.GREY })
 
+    page.skip(choices.down)
     title = page.next(24.0)
     g.tops.push(title.y + moved.y - 16.0)
     g.head(title, "Fields")
-    let fields = nako.ui.Row { at: page.next(32.0), gap: 12.0 }
+    let fields = Lines { at: page.next(32.0) }
     g.paper.number_field(fields.next(140.0), nako.ui.NumberField { key: "price", label: "Price", text: nako.ui.digits(g.price, 2, true), full: nako.ui.full_digits(g.price, 2, true), unit: "$" })
     g.paper.number_field(fields.next(140.0), nako.ui.NumberField { key: "share", label: "Share", text: nako.ui.digits(g.share * 100.0, 1, false), full: nako.ui.full_digits(g.share * 100.0, 1, false), unit: "%", is_bold: true })
     g.paper.number_field(fields.next(140.0), nako.ui.NumberField { key: "none", label: "Not set yet", text: if g.unset is .Some(own) { nako.ui.full_digits(own, 2, true) } else { "" }, full: if g.unset is .Some(own) { nako.ui.full_digits(own, 2, true) } else { "" }, empty: "Not set" })
@@ -189,13 +201,14 @@ pub fn Gallery.compose(mut g: Gallery) {
     let color = fields.next(146.0)
     g.paper.dropdown(color, nako.ui.Dropdown { label: "Color", text: nako.ui.color_hex(g.color), swatch: .Some(g.color), is_open: g.over == "color" }, press("color"))
 
-    let both = nako.ui.Row { at: page.next(300.0), gap: 40.0 }
-    let half = (page.at.w - 40.0) / 2.0
-    let left = both.next(half)
+    page.skip(fields.down)
+    let is_wide = page.at.w >= 700.0
+    let half = if is_wide { (page.at.w - 40.0) / 2.0 } else { page.at.w }
+    let left = page.next(300.0)
     g.tops.push(left.y + moved.y - 16.0)
     g.head(nako.ui.spot(left.x, left.y, half, 24.0), "Data grid")
     g.table(nako.ui.spot(left.x, left.y + 36.0, half, 260.0))
-    let right = both.next(half)
+    let right = if is_wide { nako.ui.spot(left.x + half + 40.0, left.y, half, left.h) } else { page.next(300.0) }
     g.paper.open(full)
     g.head(nako.ui.spot(right.x, right.y, half, 24.0), "Line chart")
     let values = g.points()
@@ -218,7 +231,7 @@ pub fn Gallery.compose(mut g: Gallery) {
             title: "Fruit sold", side: "Week 3", line: "Baskets times the price of each.", total_label: "Total", total: "$1,500",
             list: [nako.ui.DetailRow { label: "Baskets", amount: nako.ui.Figure { text: "120", exact: 120.0 } }, nako.ui.DetailRow { label: "Price", amount: nako.ui.Figure { text: "$12.50", exact: 12.5 } }],
         }
-        let w = g.paper.detail_width(card, full.w, false)
+        let w = std.f32.min(g.paper.detail_width(card, full.w, false), page.at.w)
         let tall = g.paper.detail_height(card, w, false)
         let top = page.next(tall)
         g.paper.detail(full, nako.ui.spot(top.x, top.y, w, tall), card, tall, false, "card", mut g.scroll, press("close"))
@@ -318,6 +331,7 @@ pub fn Gallery.down(mut g: Gallery, x: f32, y: f32, extends: bool, is_finger: bo
     if g.over == "color" { return g.picker.down(x, y) }
     if g.over.len() > 0 { return false }
     if g.in_forms { return !g.is_loading && g.zoom.down(x, y) }
+    if g.level.down(x, y) { return true }
     if !is_finger && g.side.down(x, g.window.w) { return true }
     if !is_finger && !g.is_loading && g.chart.at.has(x, y) { g.drag = g.chart.grab(x, y); return true }
     for one in g.paper.buttons { if one.has(x, y) { return false } }
@@ -337,6 +351,7 @@ pub fn Gallery.move_to(mut g: Gallery, x: f32, y: f32) {
     g.pointer_y = y
     if g.over == "color" { if x >= 0.0 && y >= 0.0 { let _ = g.picker.move_to(x, y) }; return }
     if g.in_forms { if x >= 0.0 && y >= 0.0 { let _ = g.zoom.move_to(x, y) }; return }
+    if g.level.move_to(x) { return }
     g.list.has_moved = true
     if g.drag is .Some(own) { let next = own.clone(); next.move_to(x, y); g.drag = .Some(move next); return }
     let is_held = g.side.grab is .Some(_)
@@ -352,6 +367,7 @@ pub fn Gallery.move_to(mut g: Gallery, x: f32, y: f32) {
 pub fn Gallery.up(mut g: Gallery) {
     g.picker.up()
     g.zoom.up()
+    g.level.up()
     g.is_dragging = false
     g.values = g.points()
     g.drag = .None

@@ -1,0 +1,113 @@
+/// What a press, a key or the pointer does to a paper. It keeps what lasts from one drawing to the next.
+namespace nako.ui
+
+pub struct Stage {
+    /// The button under the pointer and the one a press began on, as a region and a place in it.
+    pub hover: Option<(u64, u64)> = .None
+    pub held: Option<(u64, u64)> = .None
+    /// The label of the control with the keyboard.
+    pub focus: str = ""
+    /// Whether the keyboard got it there, so it shows.
+    pub has_ring: bool = false
+    slides: Map<str, Glide> = Map.new<str, Glide>()
+    now: u64 = 0
+}
+
+/// What a control says about itself, for the keyboard and a screen reader.
+@derive(std.Json)
+pub struct Control { pub at: Spot, pub label: str, pub is_field: bool = false, pub is_switch: bool = false, pub is_on: bool = false, pub key: str = "", pub text: str = "", pub room: Spot = Spot {}, pub look: Type = Type {} }
+
+/// Controls within 8 points of the same height count as one row.
+priv fn Control.is_before(a: Control, b: Control) -> bool { if std.f32.abs(a.at.y - b.at.y) > 8.0 { a.at.y < b.at.y } else { a.at.x < b.at.x } }
+
+/// Only what lies on top of a dialog can be used while it is open.
+priv fn Paper.bottom<Msg>(p: Paper<Msg>) -> u64 { if p.modal_layer is .Some(layer) { layer.start } else { 0 } }
+
+/// Every control in the order Tab takes them.
+pub fn Paper.controls<Msg>(p: Paper<Msg>) -> Vec<Control> {
+    let out: Vec<Control> = []
+    for r in p.bottom()..p.regions.len() {
+        for b in p.regions[r].presses { out.push(Control { at: b.at.cut(p.regions[r].at), label: b.label.clone(), is_switch: b.is_switch, is_on: b.is_on }) }
+        for e in p.regions[r].entries { out.push(Control { at: e.at.cut(p.regions[r].at), label: e.label.clone(), is_field: true, key: e.key.clone(), text: e.text.clone(), room: e.room, look: e.look }) }
+    }
+    // From top to bottom, then from left to right, whatever order they were drawn in.
+    out.sort_by { a, b => if a.is_before(b) { .Less } else if b.is_before(a) { .Greater } else { .Equal } }
+    out
+}
+
+/// The button at a point. A region that covers what is below it hides those.
+priv fn Paper.button_at<Msg>(p: Paper<Msg>, x: f32, y: f32) -> Option<(u64, u64)> {
+    let r = p.regions.len()
+    while r > p.bottom() {
+        r -= 1
+        let one = p.regions[r]
+        if !one.at.has(x, y) { continue }
+        for e in one.entries { if e.at.has(x, y) { return .None } }
+        let i = one.presses.len()
+        while i > 0 { i -= 1; if one.presses[i].at.has(x, y) { return .Some((r, i)) } }
+        if one.blocks_input { return .None }
+    }
+    .None
+}
+priv fn Paper.is_covered<Msg>(p: Paper<Msg>, x: f32, y: f32) -> bool {
+    for r in p.bottom()..p.regions.len() { if p.regions[r].blocks_input && p.regions[r].at.has(x, y) { return true } }
+    false
+}
+priv fn Paper.close<Msg: std.Clone>(p: Paper<Msg>) -> Option<Msg> { if p.modal_layer is .Some(layer) { layer.close.clone() } else { .None } }
+
+/// True when it has to be drawn again.
+pub fn Stage.point<Msg>(mut s: Stage, p: Paper<Msg>, x: f32, y: f32) -> bool {
+    let was = s.hover
+    s.hover = p.button_at(x, y)
+    s.hover != was
+}
+pub fn Stage.down<Msg>(mut s: Stage, p: Paper<Msg>, x: f32, y: f32) {
+    let _ = s.point(p, x, y)
+    s.held = s.hover
+    s.has_ring = false
+    s.focus = if s.held is .Some((r, i)) { p.regions[r].presses[i].label.clone() } else { "" }
+}
+/// A press counts when it ends where it began. One beside a dialog closes it.
+pub fn Stage.up<Msg: std.Clone>(mut s: Stage, p: Paper<Msg>, x: f32, y: f32) -> Option<Msg> {
+    let (from, to) = (s.held, p.button_at(x, y))
+    s.held = .None
+    if from is .Some((r, i)) { return if from == to { .Some(p.regions[r].presses[i].msg.clone()) } else { .None } }
+    if p.is_covered(x, y) { .None } else { p.close() }
+}
+pub fn Stage.cancel(mut s: Stage) { s.held = .None }
+
+/// Tab, Enter, Space and Escape. `took` is false for a key it has no use for.
+pub struct KeyDone<Msg> { pub took: bool = false, pub msg: Option<Msg> }
+pub fn Stage.key<Msg: std.Clone>(mut s: Stage, p: Paper<Msg>, key: str, is_shift: bool) -> KeyDone<Msg> {
+    if key == "Escape" { let msg = p.close(); return KeyDone<Msg> { took: msg.is_some(), msg: move msg } }
+    if key == "Tab" {
+        let all = p.controls()
+        if all.is_empty() { return KeyDone<Msg> { msg: .None } }
+        let at: Option<u64> = .None
+        for i in 0..all.len() { if all[i].label == s.focus { at = .Some(i) } }
+        let next = if at is .Some(i) { if is_shift { (i + all.len() - 1) % all.len() } else { (i + 1) % all.len() } } else if is_shift { all.len() - 1 } else { 0 }
+        s.focus = all[next].label.clone()
+        s.has_ring = true
+        return KeyDone<Msg> { took: true, msg: .None }
+    }
+    if key == "Enter" || key == " " {
+        for r in p.bottom()..p.regions.len() { for b in p.regions[r].presses { if s.has_ring && b.label == s.focus { return KeyDone<Msg> { took: true, msg: .Some(b.msg.clone()) } } } }
+    }
+    KeyDone<Msg> { msg: .None }
+}
+
+/// Where the dark part of a set of segments is now, or `to` before it has moved.
+fn Stage.slide(s: Stage, label: str, to: f32) -> f32 { if s.slides.get_view(label) is .Some(g) { g.at(s.now) } else { to } }
+/// Call this before each drawing. True while something still moves.
+pub fn Stage.tick<Msg>(mut s: Stage, p: Paper<Msg>, now_ns: u64, is_reduced: bool) -> bool {
+    s.now = now_ns
+    let moves = false
+    for one in p.regions { for own in one.slides {
+        let to = own.picked.to_f32()
+        let g = s.slides.get(own.label) ?? Glide.rest(to)
+        if g.target() != to { if is_reduced { g.snap(to) } else { g.go(to, now_ns) } }
+        if g.at(now_ns) != to { moves = true }
+        s.slides.insert(own.label.clone(), g)
+    } }
+    moves
+}

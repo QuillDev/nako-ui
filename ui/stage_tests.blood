@@ -1,0 +1,78 @@
+/// Pressing, moving the keyboard and what is drawn for it.
+namespace nako.ui
+
+priv fn page() -> Paper<u64> {
+    let p = Paper<u64> {}
+    p.open(spot(0.0, 0.0, 300.0, 200.0))
+    p.button(spot(110.0, 10.0, 90.0, 30.0), Button { label: "Second" }, 2)
+    p.button(spot(10.0, 10.0, 90.0, 30.0), Button { label: "First" }, 1)
+    p.button(spot(10.0, 100.0, 90.0, 30.0), Button { label: "Third" }, 3)
+    p
+}
+priv fn click(p: Paper<u64>, x: f32, y: f32) -> u64 { let s = Stage {}; s.down(p, x, y); s.up(p, x, y) ?? 0 }
+
+test "a press counts only when it ends on the button it began on" {
+    let p = page()
+    assert click(p, 20.0, 20.0) == 1 && click(p, 250.0, 180.0) == 0
+    let s = Stage {}
+    s.down(p, 20.0, 20.0)
+    assert s.up(p, 120.0, 20.0) is .None
+    s.down(p, 20.0, 20.0)
+    s.cancel()
+    assert s.up(p, 20.0, 20.0) is .None
+}
+test "Tab goes along the page as it reads and back, and Enter presses" {
+    let p = page()
+    let s = Stage {}
+    let heard: Vec<u64> = []
+    for (key, is_shift) in [("Enter", false), ("Tab", false), ("Enter", false), ("Tab", false), (" ", false), ("Tab", false), ("Enter", false), ("Tab", false), ("Enter", false), ("Tab", true), ("Enter", false)] {
+        if s.key(p, key, is_shift).msg is .Some(m) { heard.push(m) }
+    }
+    assert heard == [1, 2, 3, 1, 3]
+}
+test "an open dialog keeps the page behind it from being used, and Escape or a press outside closes it" {
+    let p = page()
+    p.confirm(spot(0.0, 0.0, 600.0, 400.0), Confirmation { title: "Sure?", message: "", accept: "Go" }, 8, 9)
+    assert click(p, 20.0, 20.0) != 1
+    let s = Stage {}
+    assert s.key(p, "Escape", false).msg == .Some(8)
+    for one in p.controls() { assert one.label != "First" }
+}
+test "a button that scrolled out of its part can't be pressed" {
+    let p = Paper<u64> {}
+    p.open(spot(0.0, 0.0, 100.0, 50.0))
+    p.button(spot(0.0, 40.0, 90.0, 30.0), Button { label: "Half" }, 1)
+    assert click(p, 10.0, 45.0) == 1 && click(p, 10.0, 60.0) == 0
+}
+test "the slider stops at both ends and lets go" {
+    let p = Paper<u64> {}
+    p.open(spot(0.0, 0.0, 200.0, 50.0))
+    let s = Slider { label: "Level" }
+    p.slider(spot(20.0, 0.0, 118.0, 24.0), mut s, 1)
+    assert !s.down(5.0, 5.0) && s.down(54.0, 5.0) && s.part == 0.25
+    assert s.move_to(900.0) && s.part == 1.0
+    assert s.move_to(-50.0) && s.part == 0.0
+    s.up()
+    assert !s.move_to(80.0) && s.part == 0.0
+}
+test "something sent elsewhere halfway carries on from where it was" {
+    let g = Glide.rest(0.0)
+    g.go(1.0, 1000)
+    let half = g.at(60_000_000)
+    assert half > 0.0 && half < 1.0
+    g.go(0.0, 60_000_000)
+    assert std.f32.abs(g.at(60_000_000) - half) < 0.001
+    assert g.at(3_000_000_000) == 0.0
+}
+test "marks know pictures, paths and words apart" {
+    let p = Paper<u64> {}
+    p.open(spot(0.0, 0.0, 100.0, 100.0))
+    p.write(spot(0.0, 0.0, 50.0, 20.0), "a|b", Type {})
+    p.stamp(spot(0.0, 0.0, 20.0, 20.0), "x.svg", "X", 0x123456)
+    p.path(spot(0.0, 0.0, 20.0, 20.0), 3.0, "6 4", "M0 0L5 5", 0xff0000)
+    let all = p.marks(Stage {})
+    assert all.len() == 3
+    assert all[0] is .Text { text, .. } && text == "a|b"
+    assert all[1] is .Picture { sources, letters, is_stamp, .. } && sources == "x.svg" && letters == "X" && is_stamp
+    assert all[2] is .Path { path, width, dash, .. } && path == "M0 0L5 5" && width == 3.0 && dash == "6 4"
+}

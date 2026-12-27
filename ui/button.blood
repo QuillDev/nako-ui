@@ -42,7 +42,7 @@ pub fn Paper.button_named<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, name: s
 }
 
 /// Measure once for both layout and drawing. Fit the words after reserving the icon.
-priv fn ControlSkin.caption(skin: ControlSkin, text: ui.TextSizes, own: Button) -> (Type, f32, f32, f32) {
+priv fn ControlSkin.caption(skin: ControlSkin, text: TextSizes, own: Button) -> (Type, f32, f32, f32) {
     let look = Type { size: own.size, face: own.face, align: .Center }
     let lift = 0.0f32
     let width = if skin.font is .Some(font) {

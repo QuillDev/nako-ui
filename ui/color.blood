@@ -1,7 +1,7 @@
 /// An opaque sRGB picker. Drag in the shade field or along the hue strip, or type a hex value.
 namespace nako.ui
 
-pub fn color_hex(rgb: u32) -> str { "#${std.enc.hex_str_in(ui.rgb_bytes(rgb), .Upper)}" }
+pub fn color_hex(rgb: u32) -> str { "#${std.enc.hex_str_in(rgb_bytes(rgb), .Upper)}" }
 
 /// Allow the short CSS spelling too, with or without a leading #.
 pub fn parse_color(text: str) -> Option<u32> {
@@ -46,7 +46,7 @@ pub struct ColorPicker {
 }
 
 pub fn ColorPicker.new(rgb: u32) -> ColorPicker {
-    let bytes = ui.rgb_bytes(rgb)
+    let bytes = rgb_bytes(rgb)
     let (red, green, blue) = (bytes[0].to_f32(), bytes[1].to_f32(), bytes[2].to_f32())
     let peak = std.f32.max(red, std.f32.max(green, blue))
     let range = peak - std.f32.min(red, std.f32.min(green, blue))
@@ -171,3 +171,6 @@ pub fn Paper.color_popup<Msg: std.Clone>(mut p: Paper<Msg>, window: Spot, from: 
     } else { p.button(buttons.next(buttons.at.w * 0.5), Button { label: "Cancel" }, actions.close.clone()) }
     p.button(buttons.rest(), Button { label: "Apply", kind: .Main, is_off: off }, actions.apply.clone())
 }
+
+/// Red, green and blue, in that order.
+fn rgb_bytes(rgb: u32) -> [u8; 3] { [((rgb >> 16) & 255).to_u8(), ((rgb >> 8) & 255).to_u8(), (rgb & 255).to_u8()] }

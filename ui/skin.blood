@@ -7,7 +7,7 @@ pub struct ButtonFont {
     pub size: f32
     pub face: u8 = 1u8
     pub lift: f32 = 0.0
-    pub metrics: ui.TextSizes = ui.TextSizes {}
+    pub metrics: TextSizes = TextSizes {}
 }
 
 /// `normal` replaces the button or panel surface. `active` goes over the accent fill,

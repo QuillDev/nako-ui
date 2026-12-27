@@ -1,5 +1,5 @@
 /// Draws in window coordinates. A page adds marks to regions, each with its own clipping, and later regions go on top.
-/// Everything reaches the screen through the UI kit: marks as paint on a group, and controls as its buttons and fields.
+/// `Paper.marks` is what to draw, and `Stage` decides what a press or a key does.
 namespace nako.ui
 
 
@@ -9,8 +9,11 @@ pub const SEMIBOLD: u8 = 2u8
 /// Host picture runs use a dedicated slot below FACE_USER, not a prefix in user text.
 priv const PICTURE_FACE: u8 = 15u8
 
-@derive(Copy)
-pub struct Type { pub size: f32 = 13.0, pub face: u8 = 0u8, pub ink: u32 = 0x1000000u32, pub align: ui.TextAlign = .Left }
+@derive(Copy, Eq, std.Json)
+pub enum Align { Left, Center, Right }
+
+@derive(Copy, std.Json)
+pub struct Type { pub size: f32 = 13.0, pub face: u8 = 0u8, pub ink: u32 = 0x1000000u32, pub align: Align = .Left }
 
 @derive(Copy)
 struct Block { at: Spot, fill: u32, alpha: f32, radius: f32, border: Option<u32>, line: f32 }
@@ -25,7 +28,7 @@ pub struct Region<Msg> { pub at: Spot, blocks_input: bool = false, blocks: Vec<B
 /// A field that is showing, with the text it opens with.
 pub struct Shown { pub key: str, pub label: str, pub full: str, pub at: Spot }
 
-pub struct Paper<Msg> { pub regions: Vec<Region<Msg>> = [], pub text: ui.TextSizes = ui.TextSizes {}, pub theme: Theme = Theme {}, pub fields: Vec<Shown> = [],
+pub struct Paper<Msg> { pub regions: Vec<Region<Msg>> = [], pub text: TextSizes = TextSizes {}, pub theme: Theme = Theme {}, pub fields: Vec<Shown> = [],
     modal_layer: Option<ModalLayer<Msg>> = no_modal<Msg>(),
     /// Applies to subsequent controls and panels. None keeps the standard pills.
     pub skin: Option<ControlSkin> = .None,
@@ -148,133 +151,6 @@ fn Paper.slide<Msg>(mut p: Paper<Msg>, at: Spot, own: Segments) {
     if !p.shows(at) { return }
     let i = p.now()
     p.regions[i].slides.push(Slide { at, label: own.label.clone(), words: own.words.clone(), picked: own.picked })
-}
-
-fn Theme.color(t: Theme, color: u32, alpha: f32) -> ui.Color { ui.Color.from_rgb(t.rgb(color), alpha) }
-
-/// Puts a control at a spot inside its region.
-priv fn place(own: Spot, at: Spot) -> ui.Box {
-    ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: std.f32.max(0.0, at.x - own.x), top: std.f32.max(0.0, at.y - own.y), right: 0.0, bottom: 0.0 } }
-}
-
-/// 0 for text, 1 for a picture or a bar, and 2 for something drawn with strokes.
-priv fn mark_kind(text: str) -> u8 {
-    if text.len() < 3 || text.byte(0) != 238u8 || text.byte(1) != 128u8 { return 0u8 }
-    match text.byte(2) { 128u8 | 131u8 => 1u8, 129u8 | 130u8 => 2u8, _ => 0u8 }
-}
-
-/// A loading bar without its shimmer, or a picture's frame and letters, since only the browser host loads pictures.
-priv fn paint_mark<Msg>(mut v: ui.View<Msg>, t: Theme, own: Spot, w: Words) {
-    let at = spot(w.at.x - own.x, w.at.y - own.y, w.at.w, w.at.h)
-    if w.text.byte(2) == 131u8 {
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(at.x, at.y, at.w, at.h), fill: t.color(LINE, 1.0), radius: std.f32.min(at.h / 2.0, 14.0) })
-    } else if w.text.byte(2) == 128u8 {
-        let parts = w.text.split("|")
-        let letters = parts[parts.len() - 1].clone()
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(at.x, at.y, at.w, at.h), fill: t.color(0xffffffu32, 1.0), radius: std.f32.min(at.w, at.h) / 2.0, border_w: 1.0, border_color: t.color(LINE, 1.0) })
-        let _ = v.paint_text(letters, ui.PaintText { at: ui.Rect.new(at.x, at.y + at.h / 2.0 - 8.0, at.w, 16.0), color: t.color(0x6b6b76u32, 1.0), font: ui.Font.aligned(if letters.len() > 1 { 9.0 } else { 12.0 }, SEMIBOLD, .Center) })
-    }
-}
-
-priv fn stroke_mark<Msg>(mut v: ui.View<Msg>, t: Theme, i: u64, own: Spot, w: Words) {
-    let is_icon = w.text.byte(2) == 130u8
-    let text = w.text[3..w.text.len()].clone()
-    let parts = text.split("|")
-    let segments = path_segments(parts[parts.len() - 1])
-    let scale = if is_icon { w.at.w / 24.0 } else { 1.0 }
-    let width: f64 = if is_icon { 2.0 } else { try { std.num.parse_f64(parts[0])? } catch { std.Malformed { .. } => 1.0 } }
-    // "6 4" is a dash and a gap. Lines this short have no room for one.
-    let is_dashed = !is_icon && parts[1].len() > 0 && !parts[1].starts_with("9999")
-    let style = ui.canvas.StrokeStyle { width: width.to_f32() * scale, ink: t.color(w.look.ink, 1.0), caps: if is_dashed { ui.CAP_DASH } else { ui.CAP_ROUND }, dash_period: if is_dashed { 8.0 } else { 0.0 }, dash_duty: if is_dashed { 0.6 } else { 1.0 } }
-    v.col_at("mark", i, place(own, w.at)) { mut v =>
-        v.canvas_static("strokes", ui.Size { w: std.f32.max(1.0, w.at.w), h: std.f32.max(1.0, w.at.h) }) { mut c =>
-            for one in segments { c.line(ui.canvas.Pt.new(one.x0 * scale, one.y0 * scale), ui.canvas.Pt.new(one.x1 * scale, one.y1 * scale), style) }
-        }
-    }
-}
-
-/// Hands every region to the kit, the first at the bottom. `typed` makes the message for a field from its key and its new text.
-pub fn Paper.show<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg) {
-    let end = p.regions.len()
-    if p.modal_layer is .Some(layer) {
-        p.show_layer(mut v, typed, 0, layer.start)
-        v.stack("modal", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: true }) }) { mut v =>
-            v.describe_dialog()
-            if layer.close is .Some(close) {
-                v.key(.Escape, ui.Mods {}, close.clone())
-                v.rect("backdrop", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), tab_stop: .Skip }) })
-                v.on_click(close.clone())
-                v.decorative()
-            }
-            p.show_layer(mut v, typed, layer.start, end)
-        }
-    } else { p.show_layer(mut v, typed, 0, end) }
-}
-
-priv fn Paper.show_layer<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg, start: u64, end: u64) {
-    let t = p.theme
-    let open_key: str = if p.draft is .Some(draft) { draft.key.clone() } else { "" }
-    v.stack("paper", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        for r in start..end {
-            let one = p.regions[r]
-            let clips = v.style(ui.Style { clip_children: true, overlay: one.blocks_input, blocks_input: one.blocks_input })
-            v.col_at("place", r, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: one.at.x, top: one.at.y, right: 0.0, bottom: 0.0 } }) { mut v =>
-                v.stack("region", ui.Box { w: .Fixed { pt: one.at.w }, h: .Fixed { pt: one.at.h }, style: clips }) { mut v =>
-                    for b in one.blocks {
-                        let _ = v.paint_rect(ui.PaintRect {
-                            at: ui.Rect.new(b.at.x - one.at.x, b.at.y - one.at.y, b.at.w, b.at.h), fill: t.color(b.fill, b.alpha), radius: b.radius,
-                            border_w: b.line, border_color: t.color(b.border ?? 0u32, 1.0),
-                        })
-                    }
-                    for w in one.words {
-                        let host = p.has_host_marks || (p.has_host_pictures && w.look.face == PICTURE_FACE)
-                        if !host && mark_kind(w.text) > 0u8 { paint_mark(mut v, t, one.at, w); continue }
-                        // The kit's own text wraps in a box much taller than one line, so it gets a line's height in the middle.
-                        let line = if host { w.at.h } else { std.f32.min(w.at.h, w.look.size * 1.5) }
-                        let _ = v.paint_text(w.text, ui.PaintText {
-                            at: ui.Rect.new(w.at.x - one.at.x, w.at.y - one.at.y + (w.at.h - line) / 2.0, w.at.w, line), color: t.color(w.look.ink, 1.0), font: ui.Font.aligned(w.look.size, w.look.face, w.look.align),
-                        })
-                    }
-                    for own in one.slides {
-                        // Kept as a share of the way across, so scrolling doesn't set it off.
-                        let now = v.spring(own.label, own.picked.to_f32(), ui.motion.SWIFT)
-                        let (x, y, w, h) = (own.at.x - one.at.x + 3.0, own.at.y - one.at.y + 3.0, (own.at.w - 6.0) / own.words.len().to_f32(), own.at.h - 6.0)
-                        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + now * w, y, w, h), fill: t.color(ACCENT, 1.0), radius: h / 2.0 })
-                        for i in 0..own.words.len() {
-                            let covered = std.f32.max(0.0, 1.0 - std.f32.abs(i.to_f32() - now))
-                            let line = if p.has_host_marks { h } else { std.f32.min(h, 21.0) }
-                            let _ = v.paint_text(own.words[i], ui.PaintText { at: ui.Rect.new(x + i.to_f32() * w, y + (h - line) / 2.0, w, line), color: ui.Color.mix_srgb(t.color(GREY, 1.0), t.color(ON_ACCENT, 1.0), covered), font: ui.Font.aligned(14.0, REGULAR, .Center) })
-                        }
-                    }
-                    // Finish the group's paint before stroke_mark opens its first child.
-                    if !p.has_host_marks { for i in 0..one.words.len() { if mark_kind(one.words[i].text) == 2u8 { stroke_mark(mut v, t, i, one.at, one.words[i]) } } }
-                    for i in 0..one.presses.len() {
-                        let b = one.presses[i]
-                        let tint: Option<ui.Color> = if b.over is .Some(rgb) { .Some(t.color(rgb, 0.08)) } else { .Some(ui.Color.clear()) }
-                        let look = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: tint, pressed_bg: tint, color: .Some(ui.Color.clear()), radius: b.radius })
-                        v.col_at("press", i, place(one.at, b.at)) { mut v =>
-                            v.button_box(b.label, b.label, .Fixed { pt: b.at.w }, .Fixed { pt: b.at.h }, look, b.msg.clone())
-                            if b.is_switch { v.describe_switch(b.is_on) } else { v.describe(ui.SELECTABLE | (if b.is_on { ui.SELECTED } else { 0u8 }), "") }
-                        }
-                    }
-                    for e in one.entries {
-                        // At rest the component draws the value, so the field's own text only shows while it is typed in.
-                        let ink = if p.has_host_marks || open_key == e.key { t.color(e.look.ink, 1.0) } else { ui.Color.clear() }
-                        let look = v.style(ui.Style {
-                            bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), border: .Some(ui.Color.clear()),
-                            color: .Some(ink), font: ui.Font.aligned(e.look.size, e.look.face, e.look.align),
-                            pad: ui.Insets { left: e.room.x - e.at.x, top: 0.0, right: e.at.x + e.at.w - e.room.x - e.room.w, bottom: 0.0 },
-                        })
-                        // The kit wraps text in a box over 2.2 times its size, so a field stays just under that.
-                        let tall = if p.has_host_marks { e.at.h } else { std.f32.min(e.at.h, e.look.size * 2.1) }
-                        let own = v.open_col(e.key, place(one.at, spot(e.at.x, e.at.y + (e.at.h - tall) / 2.0, e.at.w, tall)))
-                        v.field("field", e.label, e.text, ui.FieldSpec { w: .Fixed { pt: e.at.w }, h: .Fixed { pt: tall }, style: look }, { move text => typed(e.key, text) })
-                        v.end(move own)
-                    }
-                }
-            }
-        }
-    }
 }
 
 /// Says what is at a spot once the pointer rests there. Only the part its region shows counts.
