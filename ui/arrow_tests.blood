@@ -44,3 +44,28 @@ test "a control out of sight scrolls into view and takes the keyboard" {
 }
 
 test "arrows leave the keyboard alone unless asked" { assert walk(false, [.Down, .Right, .Enter]) == (0, 0.0) }
+
+priv fn shelf_page(_s: u64, mut v: ui.View<u64>) {
+    v.scroll("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.rect("space", ui.Box { h: .Fixed(90.0) })
+        v.scroll("shelf", ui.Box { w: .Fixed(100.0), h: .Fixed(40.0), style: v.style(ui.Style { scroll_x: true }) }) { mut v =>
+            v.row("items", ui.Box { w: .Hug, gap: 10.0 }) { mut v =>
+                for i in 0..6 { v.button_box("item$i", "Item $i", .Fixed(40.0), .Fixed(40.0), ui.StyleId.none(), i + 1) }
+            }
+        }
+    }
+}
+
+test "bringing a control into view moves only its own scroller and not the keyboard" {
+    let w = ui.Scene.open<u64>(64, 100.0, 100.0)
+    let heard: u64 = 0
+    let shell = ui.FakeShell {}
+    let _ = w.step_outline_with(heard, mut shell, ui.OutlineText {}, shelf_page)
+    let shelf = ui.key("page").child("shelf")
+    assert w.scroll_into_view(shelf, shelf.child("items").child("item4"))
+    let _ = w.step_outline_with(heard, mut shell, ui.OutlineText {}, shelf_page)
+    assert w.scroll_of(shelf) > 100.0
+    assert w.scroll_of(ui.key("page")) == 0.0
+    assert w.focused().is_none()
+    assert !w.scroll_into_view(shelf, shelf.child("items").child("missing"))
+}

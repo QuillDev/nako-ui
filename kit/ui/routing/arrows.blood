@@ -74,13 +74,27 @@ namespace ui
 /// Gives `id` the keyboard and scrolls it into view. False while it isn't on the page yet.
 @budget(max_heap_allocs: 0)
 pub fn Scene.focus_into_view<Msg>(mut w: ui.Scene<Msg>, id: ui.Id) -> bool {
-    let .Some(ix) = w.slab.v.decl.find(id) else { return false }
-    let i = ix.to_u64()
-    if i >= w.slab.shown.presented.len() || w.slab.shown.id[i] != id { return false }
+    let .Some(i) = shown_at(w, id) else { return false }
     w.eph.pointer_focus = false
     land(mut w, i)
     w.pending = w.pending.join(.Paint)
     true
+}
+
+/// Scrolls `id` into view inside the scroller `part`, leaving the keyboard and anything around `part` where they are. False while it isn't on the page yet.
+@budget(max_heap_allocs: 0)
+pub fn Scene.scroll_into_view<Msg>(mut w: ui.Scene<Msg>, part: ui.Id, id: ui.Id) -> bool {
+    let .Some(i) = shown_at(w, id) else { return false }
+    reveal(mut w, i, .Some(part))
+    w.pending = w.pending.join(.Paint)
+    true
+}
+
+@budget(max_heap_allocs: 0)
+priv fn shown_at<Msg>(w: ui.Scene<Msg>, id: ui.Id) -> Option<u64> {
+    let .Some(ix) = w.slab.v.decl.find(id) else { return .None }
+    let i = ix.to_u64()
+    if i < w.slab.shown.presented.len() && w.slab.shown.id[i] == id { .Some(i) } else { .None }
 }
 
 @budget(max_heap_allocs: 0)
@@ -93,8 +107,7 @@ fn step_arrow<Msg>(mut w: ui.Scene<Msg>, key: ui.KeyIn) -> ui.engine.FrameKind {
 }
 
 @budget(max_heap_allocs: 0)
-priv fn land<Msg>(mut w: ui.Scene<Msg>, to: u64) {
-    let id = w.slab.v.decl.id[to]
+priv fn reveal<Msg>(mut w: ui.Scene<Msg>, to: u64, only: Option<ui.Id>) {
     let at = w.slab.shown.presented[to]
     let (x, y) = (at.x, at.y)
     let up = w.slab.v.decl.parent[to]
@@ -102,6 +115,7 @@ priv fn land<Msg>(mut w: ui.Scene<Msg>, to: u64) {
         let i = up.to_u64()
         up = w.slab.v.decl.parent[i]
         if !(w.slab.v.decl.kind[i] is .Scroll) { continue }
+        if only is .Some(id) && w.slab.v.decl.id[i] != id { continue }
         let box = w.slab.shown.presented[i]
         let across = w.slab.v.decl.scrolls_x(i)
         let by = if across { ui.engine.reveal_by(x, x + at.w, box.x, box.x + box.w) } else { ui.engine.reveal_by(y, y + at.h, box.y, box.y + box.h) }
@@ -113,6 +127,12 @@ priv fn land<Msg>(mut w: ui.Scene<Msg>, to: u64) {
         let moved = w.eph.scroll_of(part) - was
         if across { x -= moved } else { y -= moved }
     }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn land<Msg>(mut w: ui.Scene<Msg>, to: u64) {
+    let id = w.slab.v.decl.id[to]
+    reveal(mut w, to, .None)
     clear_pending_focus(mut w)
     if w.control(id) is .Some(pick) {
         let _ = focus_button(mut w.eph, id)
