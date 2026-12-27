@@ -2464,6 +2464,7 @@ fn InputDriver.begin_input_with_meta<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: u
     w.input_stashed = .None
     w.input_pending_msg.clear()
     w.input_pending_grip = .None
+    if ev is ui.Input.Down { x, y } && meta.button is .Left { ui.engine.count_field_click(mut w, x, y, meta.time_ns) } else if ev is ui.Input.Cancel { w.eph.field_clicks.reset() }
     let pointer_lifted = w.eph.follow_pointer(ev, serial)
     if pointer_lifted && w.eph.hover_to(ui.Id.none()) {
         ui.clear_hover_only_paint(mut w)
@@ -3899,7 +3900,7 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             let focused = focus_button(mut w.eph, id)
             w.eph.pointer_focus = !id.is_none()
             let modality = w.eph.pointer_focus != was_ptr
-            let placed = if id.is_none() { false } else { ui.engine.place_field_hit(mut w, id, x, keep) }
+            let placed = if id.is_none() { false } else { let hit = ui.engine.place_field_hit(mut w, id, x, keep); ui.engine.widen_field_hit(mut w, id) || hit }
             let down_need = paint_if(pressed || focused || modality || placed)
             let next_grip: Option<ui.engine.DragGrip> = if picked is .Some(p)
                 && std.f32.is_finite(x) && std.f32.is_finite(y)

@@ -1763,6 +1763,18 @@ pub fn take_drag_event<Msg>(mut v: ui.View<Msg>) -> Option<ui.DragEvent> {
     .Some(req.event)
 }
 
+/// Puts `fresh` at `pos`, keeping `marks` in node order.
+fn insert_mark(mut d: ui.engine.Decl, pos: u64, fresh: ui.engine.Mark) {
+    let k = d.marks.len()
+    d.marks.push(fresh)
+    loop {
+        if k <= pos { break () }
+        d.marks[k] = d.marks[k - 1u64]
+        k = k - 1u64
+    }
+    d.marks[pos] = fresh
+}
+
 /// Marks the last closed node in `v` as an input handler if eligible; returns `false` before
 /// any node is closed in the current scope, on `Scroll` containers, and on nodes without an id.
 pub fn mark_input_last<Msg>(mut v: ui.View<Msg>) -> bool {
@@ -1784,14 +1796,7 @@ pub fn mark_input_last<Msg>(mut v: ui.View<Msg>) -> bool {
     }
     if !already {
         let fresh = ui.engine.Mark { node, input_handler: true, flags: 0u8, value_at: 0u32, value_len: 0u32 }
-        v.decl.marks.push(fresh)
-        let k = n
-        loop {
-            if k <= pos { break () }
-            v.decl.marks[k] = v.decl.marks[k - 1u64]
-            k = k - 1u64
-        }
-        v.decl.marks[pos] = fresh
+        insert_mark(mut v.decl, pos, fresh)
     }
     v.decl.has_routes = true
     v.memo_edit(ix)
@@ -2760,6 +2765,20 @@ pub fn View.decorative<Msg>(mut v: ui.View<Msg>) {
         node, decorative: true, flags: 0u8, value_at: 0u32, value_len: 0u32
     })
     v.edit_gen = v.edit_gen.wrapping_add(1u64)
+}
+
+/// Says the node closed last, the one `View.on_input` would take, is a text field the app draws
+/// and edits itself, called `label` and holding `value`.
+pub fn View.describe_field<Msg>(mut v: ui.View<Msg>, label: str, value: str) {
+    let node = v.last_closed
+    if node == ui.NO_NODE || node.to_u64() < v.msg_floor || node.to_u64() >= v.decl.len() { return }
+    let at = v.decl.bytes.len().to_u32()
+    std.buf.push_str(mut v.decl.bytes.items, label)
+    let value_at = v.decl.bytes.len().to_u32()
+    std.buf.push_str(mut v.decl.bytes.items, value)
+    let pos = ui.engine.mark_lower_bound(v.decl, node)
+    ui.engine.insert_mark(mut v.decl, pos, ui.engine.Mark { node, field_label: .Some((at, label.len().to_u32())), flags: 0u8, value_at, value_len: value.len().to_u32() })
+    v.memo_edit(node.to_u64())
 }
 
 /// Declare the last button's state. Off is distinct from a plain push button.

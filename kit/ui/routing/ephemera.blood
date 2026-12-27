@@ -140,6 +140,8 @@ pub struct Ephemera {
     input_focused: Option<ui.engine.InputTarget> = .None
     input_focused_rect: ui.Rect = ui.Rect.zero()
     input_clicks: ui.engine.InputClickTracker = ui.engine.InputClickTracker {}
+    /// Presses on a single-line field, where the second selects a word and the third everything.
+    field_clicks: ui.engine.InputClickTracker = ui.engine.InputClickTracker {}
     focus: ui.Id
     /// The live incarnation `focus` was last confirmed against, so a retired
     /// and reattached key cannot inherit focus while it is offscreen.
@@ -246,6 +248,7 @@ pub fn Ephemera.clear_input_state(mut e: ui.engine.Ephemera) {
     e.input_focused = .None
     e.input_focused_rect = ui.Rect.zero()
     e.input_clicks.reset()
+    e.field_clicks.reset()
 }
 
 @budget(max_heap_allocs: 0)

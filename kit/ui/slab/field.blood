@@ -958,6 +958,27 @@ fn place_field_hit<Msg>(mut w: ui.Scene<Msg>, id: ui.Id, x: f32, keep: Option<ui
     sync_field_eph(mut w, id, ui.FieldSelection { anchor: off.to_u64(), caret: off.to_u64() }) || canceled
 }
 
+/// Counts presses on the single-line field at a point.
+@budget(max_heap_allocs: 0)
+fn count_field_click<Msg>(mut w: ui.Scene<Msg>, x: f32, y: f32, now_ns: u64) {
+    if w.pick(.Control, x, y) is .Some(p) && current_field(w, ui.Id { bits: p.target.owner.key }) is .Some(f) && f.kind is .SingleLine && !f.read_only {
+        let _ = w.eph.field_clicks.record(p.target.owner, p.target.epoch, .Left, x, y, now_ns)
+    } else { w.eph.field_clicks.reset() }
+}
+
+/// After a second press, selects the word at the caret. After a third, the whole field.
+@budget(max_heap_allocs: 0)
+fn widen_field_hit<Msg>(mut w: ui.Scene<Msg>, id: ui.Id) -> bool {
+    let clicks = w.eph.field_clicks.count
+    if clicks < 2u32 || w.eph.field_clicks.last_owner.key != id.bits { return false }
+    let .Some(f) = current_field(w, id) else { return false }
+    let .Some(span) = current_span(w, id) else { return false }
+    let bytes: [u8] = if w.staged { w.draft.decl.bytes.view_of() } else { w.slab.v.decl.bytes.view_of() }
+    let len = field_span_avail(bytes, span.0, span.1).to_u64()
+    let (from, to) = if clicks > 2u32 { (0u64, len) } else { ui.edit_run(bytes, span.0.to_u64(), len, input_selection(w, id, f).caret) }
+    sync_field_eph(mut w, id, ui.FieldSelection { anchor: from, caret: to })
+}
+
 @budget(max_heap_allocs: 0)
 fn active_sel_bounds(eph: ui.engine.Ephemera, field: ui.Id, avail: u32) -> Option<(u32, u32)> {
     let .Some(sel) = eph.selection else { return .None }
