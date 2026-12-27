@@ -9,7 +9,7 @@
 #if UI_LINUX_HAS_ATSPI
 UI_LINUX_DEP_LIB("dbus-1");
 #include <dbus/dbus.h>
-#include "../ui_ime.h"
+#include "ui_ime.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

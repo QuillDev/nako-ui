@@ -1,7 +1,7 @@
 // Shared font measurement and registered face cache for Linux and Android.
 #pragma once
 #include "ui_linux.h"
-#include "../ui_ime.h"
+#include "ui_ime.h"
 
 // Direct single-pass HarfBuzz/FreeType/Fontconfig measurement whenever those headers are in the
 // include path (every real desktop Linux build). When -DUI_LINUX_HAS_TEXT=1 is forced without

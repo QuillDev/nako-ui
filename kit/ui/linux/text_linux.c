@@ -5,8 +5,8 @@
 // 1.0 times the face's line height with no paragraph spacing).
 #define _POSIX_C_SOURCE 200809L
 #include "ui_linux.h"
-#include "../ui_ime.h"
-#include "../ui_clips.h"
+#include "ui_ime.h"
+#include "ui_clips.h"
 #if UI_LINUX_HAS_TEXT
 UI_LINUX_DEP_LIB("harfbuzz");
 UI_LINUX_DEP_LIB("fontconfig");
