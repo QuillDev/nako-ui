@@ -120,9 +120,9 @@ pub struct FieldChange {
 }
 
 @budget(max_heap_allocs: 0)
-pub fn TextField.accepts(f: TextField, displayed_rev: u64, change: FieldChange) -> bool {
+pub fn TextField.accepts(f: TextField, displayed_rev: u64, change: FieldChange, at: FieldSelection) -> bool {
     if change.basis is .Some(rev) { return rev == f.rev }
-    displayed_rev == f.rev || (change.selection.anchor == f.selection.anchor && change.selection.caret == f.selection.caret)
+    displayed_rev == f.rev || (at.anchor == f.selection.anchor && at.caret == f.selection.caret)
 }
 
 pub fn TextField.apply_change(mut f: TextField, change: FieldChange) -> FieldAction {
@@ -143,3 +143,33 @@ pub fn TextField.apply_change(mut f: TextField, change: FieldChange) -> FieldAct
         FieldOperation.Redo => field_history(mut f, true)
     }
 }
+
+/// What a secret field shows for each character.
+const FIELD_DOT: str = "•"
+
+@budget(max_heap_allocs: 0)
+priv fn field_dots_to(s: str, upto: u64) -> u64 {
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < upto && at < s.len { at = s.next_grapheme(at); n += FIELD_DOT.len }
+    n
+}
+
+@budget(max_heap_allocs: 0)
+priv fn field_dots_from(s: str, dots: u64) -> u64 {
+    let at: u64 = 0
+    for _ in 0..dots / FIELD_DOT.len { if at < s.len { at = s.next_grapheme(at) } }
+    at
+}
+
+fn field_dots(s: str) -> str {
+    let out = ""
+    for _ in 0..field_dots_to(s, s.len) / FIELD_DOT.len { out.push(FIELD_DOT) }
+    out
+}
+
+/// A span of `s` as offsets into its dots, and back.
+@budget(max_heap_allocs: 0)
+fn field_dots_span(s: str, r: FieldSelection) -> FieldSelection { FieldSelection { anchor: field_dots_to(s, r.anchor), caret: field_dots_to(s, r.caret) } }
+@budget(max_heap_allocs: 0)
+fn field_real_span(s: str, r: FieldSelection) -> FieldSelection { FieldSelection { anchor: field_dots_from(s, r.anchor), caret: field_dots_from(s, r.caret) } }

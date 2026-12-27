@@ -673,6 +673,7 @@ fn field_undo<Msg>(mut w: ui.Scene<Msg>, field: ui.Id, redo: bool) -> Option<Pen
 
 fn field_selection_text<Msg>(w: ui.Scene<Msg>, field: ui.Id) -> Option<str> {
     let .Some(f) = current_field(w, field) else { return .None }
+    if f.secret { return .None }
     let sel = input_selection(w, field, f)
     let .Some(span) = current_span(w, field) else { return .None }
     let bytes: [u8] = if w.staged { w.draft.decl.bytes.view_of() } else { w.slab.v.decl.bytes.view_of() }
@@ -817,6 +818,11 @@ fn field_preedit<Msg>(mut w: ui.Scene<Msg>, text: str, cursor_start: u32, cursor
     let (clean, cs, ce) = field_single_line_with_cursors(text, cursor_start, cursor_end)
     if clean.len == 0u64 {
         return w.eph.clear_preedit()
+    }
+    if f.secret {
+        let at = ui.field_dots_span(clean, ui.FieldSelection { anchor: cs.to_u64(), caret: ce.to_u64() })
+        let dots = ui.field_dots(clean)
+        return w.eph.set_preedit(f.id, std.bytes.of_str(dots).view_of(), at.anchor.to_u32(), at.caret.to_u32())
     }
     let bytes = std.bytes.of_str(clean)
     w.eph.set_preedit(f.id, bytes.view_of(), cs, ce)
