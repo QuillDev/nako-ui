@@ -45,3 +45,4 @@ The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0
 - `ui/linux/`: `Window.register_hotkey` and `unregister_hotkey` work on X11. The key is an X11 keycode, and registering fails when another app holds the combination. Wayland still refuses.
 - `ui/linux/wayland_linux.c`: hiding a window drops its `xdg_toplevel` and showing it makes a new one, since Hyprland never configures one that was unmapped.
 - `ui/linux/`: `Window.panel_origin` works on X11 and gives the outer corner that `set_panel_origin` takes. Wayland still gives none.
+- `ui/linux/`: a click carries the modifiers held with it, such as Ctrl, on Wayland and X11.
