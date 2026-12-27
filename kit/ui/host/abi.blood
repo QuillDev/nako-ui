@@ -208,9 +208,13 @@ pub struct ImeCursor {
     h: f32
     sel_start: u32
     sel_end: u32
+    /// 0 when no field takes text, 1 when one does, and `IME_SECRET` when that one is a password.
     active: u32
     pad: u32
 }
+
+/// `ImeCursor.active` in a secret field. An on-screen keyboard must not suggest or remember what is typed.
+pub const IME_SECRET: u32 = 2u32
 
 @budget(max_heap_allocs: 0)
 pub fn ImeCursor.inactive() -> ui.ImeCursor {
@@ -218,10 +222,10 @@ pub fn ImeCursor.inactive() -> ui.ImeCursor {
 }
 
 @budget(max_heap_allocs: 0)
-pub fn ImeCursor.at(rect: ui.Rect, sel_start: u32, sel_end: u32) -> ui.ImeCursor {
+pub fn ImeCursor.at(rect: ui.Rect, sel_start: u32, sel_end: u32, secret: bool = false) -> ui.ImeCursor {
     let s = if sel_start <= sel_end { sel_start } else { sel_end }
     let e = if sel_start <= sel_end { sel_end } else { sel_start }
-    ui.ImeCursor { x: rect.x, y: rect.y, w: rect.w, h: rect.h, sel_start: s, sel_end: e, active: 1u32, pad: 0u32 }
+    ui.ImeCursor { x: rect.x, y: rect.y, w: rect.w, h: rect.h, sel_start: s, sel_end: e, active: if secret { IME_SECRET } else { 1u32 }, pad: 0u32 }
 }
 
 /// Physical backing dimensions `(w, h)` in pixels reported by `Window.pixel_size`.
