@@ -1,0 +1,84 @@
+/// What the shared controls send when they are pressed, and what a screen reader hears.
+namespace nako.ui
+
+priv fn choices_page(_s: u64, mut v: ui.View<u64>) {
+    v.col("page", ui.Box { w: .Fixed(200.0) }) { mut v =>
+        action(mut v, "go", "Go", 30.0, ui.Style {}, true, 1)
+        action(mut v, "off", "Off", 30.0, ui.Style {}, false, 2)
+        let look = TickLook { fill: .None, mark: .None, edge: .None }
+        tick_box(mut v, "tick", "Ripe", "Ripe", .On, look, true, 3)
+        segments(mut v, "parts", 200.0, [Part { label: "Day" }, Part { label: "Week" }], 0, SegmentsLook { track: ui.Style {}, on: ui.Style {} }, true) { i => 10 + i }
+    }
+}
+
+priv fn open_choices() -> ui.Scene<u64> {
+    let w = ui.Scene.open_as<u64>(1, 1, 64, 200.0, 200.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_outline_with(0, mut shell, ui.OutlineText {}, choices_page)
+    w
+}
+
+/// What a press in the middle of `id` sends.
+priv fn pressed(id: ui.Id) -> u64 {
+    let w = open_choices()
+    let heard: u64 = 0
+    let .Some(r) = w.rect_of(id) else { return 99 }
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    w.input_with(mut heard, .Down { x, y }, choices_page, { mut s, move m, move c => s = m; c })
+    w.input_with(mut heard, .Up { x, y }, choices_page, { mut s, move m, move c => s = m; c })
+    heard
+}
+
+test "pressing a control sends its message, and one that is off sends nothing" {
+    let page = ui.key("page")
+    assert pressed(page.child("go")) == 1
+    assert pressed(page.child("off")) == 0
+    assert pressed(page.child("tick")) == 3
+    assert pressed(page.child("parts").index(1)) == 11
+}
+
+test "the keyboard passes over a control that is off" {
+    let w = open_choices()
+    let heard: u64 = 0
+    let shell = ui.FakeShell {}
+    for key in [ui.KeyIn.Tab, ui.KeyIn.Tab, ui.KeyIn.Enter] {
+        w.input_with(mut heard, .Key { key }, choices_page, { mut s, move m, move c => s = m; c })
+        let _ = w.step_outline_with(heard, mut shell, ui.OutlineText {}, choices_page)
+    }
+    assert heard == 3
+}
+
+test "a box over a group is half ticked until everything in it is picked" {
+    assert tick_of(0, 3) == .Off && tick_of(2, 3) == .Part && tick_of(3, 3) == .On
+    assert tick_of(0, 0) == .Off
+}
+
+test "searching a list ignores case and the spaces around what was typed" {
+    let all: [str; 3] = ["Green Apple", "Pear", "Pineapple"]
+    assert matching(all, " APPLE ") == [0, 2]
+    assert matching(all, "").len() == 3
+    assert matching(all, "aple").len() == 0
+}
+
+priv fn note_page(s: str, mut v: ui.View<str>) {
+    let own = EntryLook { look: ui.Style {}, hint: .None }
+    text_entry(mut v, "note", "Note", "Write a note", s, own) { move text => text }
+    v.on_key(.Enter, ui.Mods {}, "sent")
+}
+
+test "a key added after a text box works while typing in it" {
+    let w = ui.Scene.open_as<str>(1, 1, 64, 200.0, 100.0)
+    let s = ""
+    let shell = ui.FakeShell {}
+    let _ = w.step_outline_with(s, mut shell, ui.OutlineText {}, note_page)
+    assert std.text.from_utf8_lossy(w.slab.v.decl.bytes.view_of()).contains("Write a note")
+    let events: Vec<ui.Input> = [.Focus { id: ui.key("note").child("typed") }, .Commit { text: "figs" }]
+    for ev in events {
+        let _ = w.input_with(mut s, ev, note_page, { mut s, move m, move c => s = m; c })
+        let _ = w.step_outline_with(s, mut shell, ui.OutlineText {}, note_page)
+    }
+    assert s == "figs"
+    assert !std.text.from_utf8_lossy(w.slab.v.decl.bytes.view_of()).contains("Write a note")
+    let _ = w.input_with(mut s, .Key { key: .Enter }, note_page, { mut s, move m, move c => s = m; c })
+    assert s == "sent"
+}

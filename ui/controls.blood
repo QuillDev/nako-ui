@@ -4,35 +4,59 @@ namespace nako.ui
 /// Whether an input event presses a button that needs to know where it is.
 pub fn presses(e: ui.InputEvent) -> bool { match e.kind { .Down { button, .. } => button is .Left, .Key { key, repeat } => !repeat && (key is .Enter || key is .Space), _ => false } }
 
-/// A disabled button keeps the same fill and outline but has no click or tab stop.
-pub fn action<Msg>(mut v: ui.View<Msg>, key: str, label: str, h: f32, look: ui.Style, enabled: bool, move msg: Msg) {
-    if enabled { v.button_box(key, label, .Hug, .Fixed(h), v.style(look), move msg); return }
-    let words = v.style(ui.Style { color: look.color, font: look.font })
-    let frame = v.style(ui.Style { radius: look.radius, pad: ui.Insets.xy(look.pad.left, 0.0), bg: look.bg, border_w: look.border_w, border: look.border })
-    v.row(key, ui.Box { w: .Hug, h: .Fixed(h), align: .Center, style: frame }) { mut v => v.text("text", label, words) }
-}
+/// How much of a control shows while it can't be used.
+pub const OFF: f32 = 0.45
 
-@derive(Copy)
-pub struct Icon { pub image: ui.ImageId, pub opacity: f32 = 1.0 }
+/// A picture, or a line drawing on a 24 point square when `path` is set.
+pub struct Icon { pub image: ui.ImageId = ui.ImageId.none(), pub opacity: f32 = 1.0, pub path: str = "", pub ink: Option<ui.Color> = .None, pub size: f32 = 16.0 }
 
-fn Icon.draw<Msg>(icon: Icon, mut v: ui.View<Msg>, size: f32) {
-    v.image_styled("icon", ui.Size { w: size, h: size }, icon.image, v.style(ui.Style { opacity: icon.opacity }))
-}
+pub fn Icon.is_empty(icon: Icon) -> bool { icon.path.is_empty() && icon.image.is_none() }
 
-pub fn icon_action<Msg>(mut v: ui.View<Msg>, key: str, label: str, icon: Icon, look: ui.Style, move msg: Msg) {
-    v.row(key, ui.Box { style: v.style(look), w: .Fixed(24.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v =>
-        v.on_click(move msg)
-        v.describe(0, label)
-        icon.draw(mut v, 16.0)
+pub fn Icon.draw<Msg>(icon: Icon, mut v: ui.View<Msg>) {
+    let size = icon.size
+    if icon.path.is_empty() { v.image_styled("icon", ui.Size { w: size, h: size }, icon.image, v.style(ui.Style { opacity: icon.opacity })); return }
+    let k = size / 24.0
+    let line = ui.canvas.StrokeStyle { width: 1.9 * k, ink: icon.ink ?? ui.Color.from_rgb(0xffffff, 1.0), caps: ui.CAP_ROUND }
+    v.canvas_static_styled("icon", ui.Size { w: size, h: size }, v.style(ui.Style { opacity: icon.opacity })) { mut c =>
+        for one in path_segments(icon.path) { c.line(ui.canvas.Pt.new(one.x0 * k, one.y0 * k), ui.canvas.Pt.new(one.x1 * k, one.y1 * k), line) }
     }
 }
 
-pub fn menu_item<Msg>(mut v: ui.View<Msg>, key: str, label: str, icon: Icon, h: f32, look: ui.Style, move msg: Msg) {
-    let text = v.style(ui.Style { font: look.font, color: look.color })
-    v.row(key, ui.Box { h: .Fixed(h), gap: 8.0, align: .Center, style: v.style(ui.Style { font: ui.Font {}, color: .None, ..look }) }) { mut v =>
-        v.on_click(move msg)
-        if !icon.image.is_none() { icon.draw(mut v, 14.0) }
-        v.text_box("label", label, .Fill, .Fixed(19.5), text)
+/// Anything to press, with whatever `body` draws on it. `look` is the surface and its padding, `label` is what a screen reader says.
+/// While it is off it fades and takes no press or tab stop.
+@inline
+pub fn press<Msg>(mut v: ui.View<Msg>, key: str, label: str, room: ui.Box, look: ui.Style, enabled: bool, move msg: Msg, body: |mut ui.View<Msg>| -> (), flags: u8 = 0) {
+    v.stack(key, ui.Box { w: room.w, h: room.h, style: v.style(ui.Style { opacity: if enabled { look.opacity } else { OFF } }) }) { mut v =>
+        // The label is never seen, and too small to widen the button.
+        let under = ui.Style { font: ui.Font.sized(1.0, 0), color: .Some(ui.Color.clear()), pad: ui.Insets.all(0.0), opacity: 1.0, bg: .Some(look.bg ?? ui.Color.clear()), ..look }
+        v.button_box("hit", label, .Fill, .Fill, v.style(under), move msg)
+        if !enabled || flags != 0 { v.describe(flags | (if enabled { 0 } else { ui.DISABLED }), "") }
+        v.row("face", ui.Box { style: v.style(ui.Style { pad: look.pad }), ..room }) { mut v => v.decorative(); body(mut v) }
+    }
+}
+
+/// The screen reader's words for one of several choices.
+pub fn chosen(is_on: bool) -> u8 { ui.SELECTABLE | (if is_on { ui.SELECTED } else { 0 }) }
+
+/// A button with words, and an icon before them when it has one. `name` is for a screen reader when the words don't say enough.
+pub fn action<Msg>(mut v: ui.View<Msg>, key: str, label: str, h: f32, look: ui.Style, enabled: bool, move msg: Msg, icon: Icon = Icon {}, gap: f32 = 8.0, w: ui.Sizing = .Hug, name: str = "") {
+    let words = v.style(ui.Style { color: look.color, font: look.font })
+    press(mut v, key, if name.is_empty() { label } else { name }, ui.Box { w, h: .Fixed(h), gap, align: .Center, justify: .Center }, look, enabled, move msg) { mut v =>
+        if !icon.is_empty() { icon.draw(mut v) }
+        v.text("text", label, words)
+    }
+}
+
+pub fn icon_action<Msg>(mut v: ui.View<Msg>, key: str, label: str, icon: Icon, look: ui.Style, move msg: Msg, size: f32 = 24.0, enabled: bool = true) {
+    press(mut v, key, label, ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center }, look, enabled, move msg) { mut v => icon.draw(mut v) }
+}
+
+pub fn menu_item<Msg>(mut v: ui.View<Msg>, key: str, label: str, icon: Icon, h: f32, look: ui.Style, move msg: Msg, enabled: bool = true) {
+    let words = v.style(ui.Style { font: look.font, color: look.color })
+    let line = look.font.effective_pt() * 1.5
+    press(mut v, key, label, ui.Box { h: .Fixed(h), gap: 8.0, align: .Center }, look, enabled, move msg) { mut v =>
+        if !icon.is_empty() { icon.draw(mut v) }
+        v.text_box("label", label, .Fill, .Fixed(line), words)
     }
 }
 
