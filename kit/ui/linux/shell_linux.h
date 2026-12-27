@@ -4,7 +4,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "ui_linux.h"
-#include "../ui_ime.h"
+#include "ui_ime.h"
 
 #if UI_LINUX_HAS_SHELL
 #include "third_party/xdg-shell-client-protocol.h"
@@ -14,8 +14,8 @@
 #if UI_LINUX_HAS_TEXT_INPUT
 #include "third_party/text-input-unstable-v3-client-protocol.h"
 #endif
-#include "../ui_host_table.h"
-#include "../ui_shell_core.h"
+#include "ui_host_table.h"
+#include "ui_shell_core.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>

@@ -8,7 +8,7 @@
 #include FT_FREETYPE_H
 #include <hb.h>
 #include <hb-ft.h>
-#include "../ui_ime.h"
+#include "ui_ime.h"
 
 typedef struct {
     FT_Face    ft;

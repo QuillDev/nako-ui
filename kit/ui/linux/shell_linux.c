@@ -1,7 +1,7 @@
 // Native Linux handles, wake pipes, locking and window calls. ui.linux supplies input and sizing.
 #define _POSIX_C_SOURCE 200809L
 #include "ui_linux.h"
-#include "../ui_ime.h"
+#include "ui_ime.h"
 
 #if UI_LINUX_HAS_SHELL
 UI_LINUX_DEP_LIB("wayland-client");
@@ -20,8 +20,8 @@ UI_LINUX_DEP_LIB("xcb-randr");
 #ifndef UI_LINUX_A11Y_ENABLED
 #define UI_LINUX_A11Y_ENABLED 0
 #endif
-#include "../ui_host_table.h"
-#include "../ui_shell_core.h"
+#include "ui_host_table.h"
+#include "ui_shell_core.h"
 
 #ifndef UI_LINUX_SHELL_SEPARATE_TU
 #define UI_LINUX_SHELL_UNITY 1
