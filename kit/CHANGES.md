@@ -38,3 +38,4 @@ The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0
 - `web/js/window.js` can hand the module functions its packages import, such as a renderer's.
 - Updated `kit/` README and `AGENTS.md` package paths from upstream `pkg/` to `kit/`.
 - `FieldSpec.secret` is for passwords. The frame, screen readers and input methods get one dot per character, and copy and cut do nothing. `SECRET` marks the field for hosts (`ui/view.blood`, `ui/field/input.blood`, `ui/slab/field.blood`, `ui/a11y.blood`, `ui/ui_host_abi.h`, `web/js/abi.js`, `web/js/abi_check.js`).
+- `ImeCursor.active` is `IME_SECRET` in a password field, so a phone can open its password keyboard. Hosts that only check for zero need no change (`ui/host/abi.blood`, `ui/slab/field.blood`).
