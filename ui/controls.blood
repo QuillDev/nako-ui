@@ -7,6 +7,9 @@ pub fn presses(e: ui.InputEvent) -> bool { match e.kind { .Down { button, .. } =
 /// How much of a control shows while it can't be used.
 pub const OFF: f32 = 0.45
 
+/// How much of what is on a control shows. Words on a faded fill stay readable, and without a fill they carry the fading alone.
+fn face_opacity(look: ui.Style, enabled: bool) -> f32 { if enabled { 1.0 } else if look.bg is .Some(_) { 0.75 } else { OFF } }
+
 /// A picture, or a line drawing on a 24 point square when `path` is set.
 pub struct Icon { pub image: ui.ImageId = ui.ImageId.none(), pub opacity: f32 = 1.0, pub path: str = "", pub ink: Option<ui.Color> = .None, pub size: f32 = 16.0 }
 
@@ -24,7 +27,7 @@ pub fn Icon.draw<Msg>(icon: Icon, mut v: ui.View<Msg>) {
 
 /// The part of a control that takes the press. Its label is never seen, and too small to widen what it covers.
 fn hit<Msg>(mut v: ui.View<Msg>, label: str, look: ui.Style, enabled: bool, flags: u8, move msg: Msg) {
-    let style = ui.Style { font: ui.Font.sized(1.0, 0), color: .Some(ui.Color.clear()), pad: ui.Insets.all(0.0), opacity: 1.0, bg: .Some(look.bg ?? ui.Color.clear()), ..look }
+    let style = ui.Style { font: ui.Font.sized(1.0, 0), color: .Some(ui.Color.clear()), pad: ui.Insets.all(0.0), opacity: if enabled { 1.0 } else { OFF }, bg: .Some(look.bg ?? ui.Color.clear()), ..look }
     v.button_box("hit", label, .Fill, .Fill, v.style(style), move msg)
     if !enabled || flags != 0 { v.describe(flags | (if enabled { 0 } else { ui.DISABLED }), "") }
 }
@@ -33,17 +36,17 @@ fn hit<Msg>(mut v: ui.View<Msg>, label: str, look: ui.Style, enabled: bool, flag
 /// While it is off it fades and takes no press or tab stop.
 @inline
 pub fn press<Msg>(mut v: ui.View<Msg>, key: str, label: str, room: ui.Box, look: ui.Style, enabled: bool, move msg: Msg, body: |mut ui.View<Msg>| -> (), flags: u8 = 0) {
-    v.stack(key, ui.Box { w: room.w, h: room.h, style: v.style(ui.Style { opacity: if enabled { look.opacity } else { OFF } }) }) { mut v =>
+    v.stack(key, ui.Box { w: room.w, h: room.h, style: v.style(ui.Style { opacity: look.opacity }) }) { mut v =>
         hit(mut v, label, look, enabled, flags, move msg)
-        v.row("face", ui.Box { style: v.style(ui.Style { pad: look.pad }), ..room }) { mut v => v.decorative(); body(mut v) }
+        v.row("face", ui.Box { style: v.style(ui.Style { pad: look.pad, opacity: face_opacity(look, enabled) }), ..room }) { mut v => v.decorative(); body(mut v) }
     }
 }
 
 /// A `press` whose hover and press colors go over the body, for one that is a picture.
 @inline
 pub fn press_over<Msg>(mut v: ui.View<Msg>, key: str, label: str, room: ui.Box, look: ui.Style, enabled: bool, move msg: Msg, body: |mut ui.View<Msg>| -> (), flags: u8 = 0) {
-    v.stack(key, ui.Box { w: room.w, h: room.h, style: v.style(ui.Style { opacity: if enabled { look.opacity } else { OFF } }) }) { mut v =>
-        let face = ui.Style { radius: look.radius, bg: look.bg, border_w: look.border_w, border: look.border, pad: look.pad }
+    v.stack(key, ui.Box { w: room.w, h: room.h, style: v.style(ui.Style { opacity: look.opacity }) }) { mut v =>
+        let face = ui.Style { radius: look.radius, bg: look.bg, border_w: look.border_w, border: look.border, pad: look.pad, opacity: face_opacity(look, enabled) }
         v.row("face", ui.Box { style: v.style(face), ..room }) { mut v => v.decorative(); body(mut v) }
         hit(mut v, label, ui.Style { bg: .None, border_w: 0.0, ..look }, enabled, flags, move msg)
     }
@@ -52,10 +55,10 @@ pub fn press_over<Msg>(mut v: ui.View<Msg>, key: str, label: str, room: ui.Box, 
 /// A `press` that hands `send` where it is, for one that opens a menu beside itself.
 @inline
 pub fn press_at<Msg>(mut v: ui.View<Msg>, key: str, label: str, room: ui.Box, look: ui.Style, enabled: bool, send: |ui.Rect| -> Msg, body: |mut ui.View<Msg>| -> ()) {
-    v.stack(key, ui.Box { w: room.w, h: room.h, style: v.style(ui.Style { opacity: if enabled { look.opacity } else { OFF } }) }) { mut v =>
-        v.row("hit", ui.Box { h: .Fill, style: v.style(ui.Style { tab_stop: if enabled { .Stop } else { .Skip }, pad: ui.Insets.all(0.0), opacity: 1.0, ..look }) }) { mut v => v.describe(if enabled { 0 } else { ui.DISABLED }, label) }
+    v.stack(key, ui.Box { w: room.w, h: room.h, style: v.style(ui.Style { opacity: look.opacity }) }) { mut v =>
+        v.row("hit", ui.Box { h: .Fill, style: v.style(ui.Style { tab_stop: if enabled { .Stop } else { .Skip }, pad: ui.Insets.all(0.0), opacity: if enabled { 1.0 } else { OFF }, ..look }) }) { mut v => v.describe(if enabled { 0 } else { ui.DISABLED }, label) }
         if enabled { v.on_input { move e => if presses(e) { .Send(send(e.rect)) } else { .Pass } } }
-        v.row("face", ui.Box { style: v.style(ui.Style { pad: look.pad }), ..room }) { mut v => v.decorative(); body(mut v) }
+        v.row("face", ui.Box { style: v.style(ui.Style { pad: look.pad, opacity: face_opacity(look, enabled) }), ..room }) { mut v => v.decorative(); body(mut v) }
     }
 }
 
@@ -167,10 +170,10 @@ pub fn switch<Msg>(mut v: ui.View<Msg>, key: str, label: str, is_on: bool, own: 
 
 /// A line with its words on the left and a switch on the right. The whole line takes the press.
 pub fn switch_row<Msg>(mut v: ui.View<Msg>, key: str, label: str, h: f32, is_on: bool, own: SwitchLook, look: ui.Style, enabled: bool, move msg: Msg, w: ui.Sizing = .Fill) {
-    v.stack(key, ui.Box { w, h: .Fixed(h), style: v.style(ui.Style { opacity: if enabled { 1.0 } else { OFF } }) }) { mut v =>
+    v.stack(key, ui.Box { w, h: .Fixed(h) }) { mut v =>
         hit(mut v, label, look, enabled, 0, move msg)
         v.describe_switch(is_on)
-        v.row("face", ui.Box { h: .Fill, align: .Center, gap: 16.0, pad: look.pad }) { mut v =>
+        v.row("face", ui.Box { h: .Fill, align: .Center, gap: 16.0, pad: look.pad, style: v.style(ui.Style { opacity: face_opacity(look, enabled) }) }) { mut v =>
             v.decorative()
             v.text_box("label", label, .Fill, .Fixed(look.font.effective_pt() * 1.5), v.style(ui.Style { font: look.font, color: look.color }))
             switch(mut v, "track", "", is_on, own, Option<Msg>.None)
