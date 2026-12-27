@@ -1,0 +1,43 @@
+/// Boxes to type in. The app keeps the text and says how the box looks.
+namespace nako.ui
+
+/// `look` is the box, its text and its padding. `hint` colors the words shown while it is empty.
+pub struct EntryLook { pub h: f32 = 34.0, pub look: ui.Style, pub hint: Option<ui.Color> }
+
+/// The box, its icon and its hint. `field` comes last, so a key the app adds after an entry belongs to the field.
+@inline
+fn entry_box<Msg>(mut v: ui.View<Msg>, key: str, hint: str, empty: bool, own: EntryLook, w: ui.Sizing, icon: Icon, field: |mut ui.View<Msg>, ui.StyleId| -> ()) {
+    let typed = v.scope_id().child(key).child("typed")
+    let pad = own.look.pad
+    // The same room above and below, so what is typed lines up with the hint.
+    let tall = std.num.max((own.h - own.look.font.effective_pt() * 1.5) / 2.0, 0.0)
+    let side = if icon.is_empty() { 0.0 } else { icon.size + 8.0 }
+    v.stack(key, ui.Box { w, h: .Fixed(own.h), style: v.style(ui.Style { focus_look: .Fill, focus_for: typed, pad: ui.Insets.all(0.0), ..own.look }) }) { mut v =>
+        v.row("over", ui.Box { h: .Fill, gap: 8.0, align: .Center, pad: ui.Insets { left: pad.left, top: 0.0, right: pad.right, bottom: 0.0 } }) { mut v =>
+            v.decorative()
+            if !icon.is_empty() { icon.draw(mut v) }
+            if empty && !hint.is_empty() { v.text_box("hint", hint, .Fill, .Fixed(own.look.font.effective_pt() * 1.5), v.style(ui.Style { font: own.look.font, color: own.hint })) }
+        }
+        let text = ui.Style {
+            focus_look: .Fill, radius: own.look.radius, font: own.look.font, bg: .Some(ui.Color.clear()), pad: ui.Insets { left: pad.left + side, top: tall, right: pad.right, bottom: tall }
+            color: if empty { .Some(ui.Color.clear()) } else { own.look.color }, caret_ink: if own.look.caret_ink is .Some(_) { own.look.caret_ink } else { own.look.color }
+        }
+        field(mut v, v.style(text))
+    }
+}
+
+/// A one line box. `hint` shows while it is empty, and a screen reader says `label`. The field is keyed `typed`.
+pub fn entry<Msg>(mut v: ui.View<Msg>, key: str, label: str, hint: str, f: ui.TextField, own: EntryLook, send: |move ui.FieldChange| -> Msg, w: ui.Sizing = .Fill, icon: Icon = Icon {}, secret: bool = false, locked: bool = false) {
+    let kept = f.clone()
+    kept.read_only = kept.read_only || locked
+    entry_box(mut v, key, hint, f.value.is_empty(), own, w, icon) { mut v, style =>
+        v.text_field("typed", label, kept, ui.FieldSpec { h: .Fixed(own.h), style, secret }) { move change => send(move change) }
+    }
+}
+
+/// An `entry` for an app that keeps only the text.
+pub fn text_entry<Msg>(mut v: ui.View<Msg>, key: str, label: str, hint: str, text: str, own: EntryLook, send: |move str| -> Msg, w: ui.Sizing = .Fill, icon: Icon = Icon {}) {
+    entry_box(mut v, key, hint, text.is_empty(), own, w, icon) { mut v, style =>
+        v.field("typed", label, text, ui.FieldSpec { h: .Fixed(own.h), style }) { move next => send(move next) }
+    }
+}

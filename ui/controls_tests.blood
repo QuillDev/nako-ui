@@ -55,3 +55,9 @@ test "a menu opens under its button, over it near the bottom, and never off the 
     assert menu_top(button, 100.0, 441.0) == 196.0
     assert menu_top(button, 400.0, 600.0) == 8.0
 }
+
+test "a dialog's body leaves room for its head and foot, and keeps some height in a short window" {
+    assert body_room(600.0, ui.Insets.all(16.0), 60.0, 74.0) == 434.0
+    assert body_room(100.0, ui.Insets.all(16.0), 60.0, 74.0) == 80.0
+    assert lines_for(90.0, 100.0) == 1.0 && lines_for(150.0, 100.0) == 3.0
+}

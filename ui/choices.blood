@@ -1,0 +1,85 @@
+/// Controls for choosing: a box to tick, segments, tabs and the rows of a list.
+namespace nako.ui
+
+@derive(Copy, Eq)
+pub enum Tick { Off, Part, On }
+
+/// `Part` when only some of `all` are picked.
+pub fn tick_of(picked: u64, all: u64) -> Tick { if picked == 0 || all == 0 { .Off } else if picked < all { .Part } else { .On } }
+
+/// `fill` is the box when it is ticked and `mark` what is drawn on it. `edge` is its outline when it isn't.
+pub struct TickLook { pub fill: Option<ui.Color>, pub mark: Option<ui.Color>, pub edge: Option<ui.Color>, pub text: Option<ui.Color> = .None, pub font: ui.Font = ui.Font {}, pub hover: Option<ui.Color> = .None, pub down: Option<ui.Color> = .None }
+
+pub fn tick_mark<Msg>(mut v: ui.View<Msg>, state: Tick, own: TickLook) {
+    let full = !(state is .Off)
+    v.row("box", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 5.0, bg: if full { own.fill } else { .None }, border_w: 1.0, border: if full { own.fill } else { own.edge } }) }) { mut v =>
+        if full { Icon { path: if state is .On { "M20 6 9 17l-5-5" } else { "M5 12h14" }, ink: own.mark, size: 13.0 }.draw(mut v) }
+    }
+}
+
+/// A box to tick with `text` beside it. The whole row takes the press.
+pub fn tick_box<Msg>(mut v: ui.View<Msg>, key: str, label: str, text: str, state: Tick, own: TickLook, enabled: bool, move msg: Msg, w: ui.Sizing = .Fill) {
+    let look = ui.Style { radius: 6.0, hover_bg: own.hover, pressed_bg: own.down, pad: ui.Insets.xy(0.0, 8.0) }
+    press(mut v, key, label, ui.Box { w, align: .Center, gap: 10.0 }, look, enabled, move msg, { mut v =>
+        tick_mark(mut v, state, own)
+        if !text.is_empty() { v.text_box("label", text, .Fill, .Hug, v.style(ui.Style { font: own.font, color: own.text })) }
+    }, chosen(state is .On))
+}
+
+pub struct Part { pub label: str, pub icon: Icon = Icon {} }
+
+/// `track` is the strip, `on` the picked part. Their colors are the text's too.
+pub struct SegmentsLook { pub h: f32 = 28.0, pub track: ui.Style, pub on: ui.Style, pub hover: Option<ui.Color> = .None, pub down: Option<ui.Color> = .None }
+
+/// A few choices side by side, in equal parts of `w`.
+pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, w: f32, all: [Part], picked: u64, own: SegmentsLook, enabled: bool, send: |u64| -> Msg) {
+    if all.len() == 0 { return }
+    let part = w / all.len().to_f32()
+    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(own.h), style: v.style(own.track) }) { mut v =>
+        for i in 0..all.len() {
+            let is_on = i == picked
+            let look = if is_on { ui.Style { ..own.on } } else { ui.Style { radius: own.on.radius, color: own.track.color, font: own.on.font, hover_bg: own.hover, pressed_bg: own.down, focus_look: own.on.focus_look, focus_ink: own.on.focus_ink } }
+            v.row_ix(i, ui.Box { w: .Fixed(part) }) { mut v =>
+                press(mut v, "part", all[i].label, ui.Box { w: .Fixed(part), h: .Fixed(own.h), gap: 6.0, align: .Center, justify: .Center }, look, enabled, send(i), { mut v =>
+                    if !all[i].icon.is_empty() { all[i].icon.draw(mut v) }
+                    v.text("text", all[i].label, v.style(ui.Style { font: look.font, color: look.color }))
+                }, chosen(is_on))
+            }
+        }
+    }
+}
+
+/// `line` is under the picked tab and `rest` under the others.
+pub struct TabsLook { pub font: ui.Font, pub ink: Option<ui.Color>, pub quiet: Option<ui.Color>, pub line: Option<ui.Color>, pub rest: Option<ui.Color>, pub down: Option<ui.Color> = .None, pub gap: f32 = 22.0, pub focus_ink: Option<ui.Color> = .None }
+
+/// Words with a line under the picked one.
+pub fn tabs<Msg>(mut v: ui.View<Msg>, key: str, labels: [str], picked: u64, own: TabsLook, send: |u64| -> Msg) {
+    v.row(key, ui.Box { gap: own.gap }) { mut v =>
+        for i in 0..labels.len() {
+            let is_on = i == picked
+            v.row_ix(i, ui.Box { w: .Hug }) { mut v =>
+                press(mut v, "tab", labels[i], ui.Box { w: .Hug, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }, ui.Style { radius: 8.0, pressed_bg: own.down, focus_ink: own.focus_ink }, true, send(i), { mut v =>
+                    v.col("words", ui.Box { w: .Hug, gap: 9.0 }) { mut v =>
+                        v.text("label", labels[i], v.style(ui.Style { font: own.font, color: if is_on { own.ink } else { own.quiet } }))
+                        v.rect("line", ui.Box { h: .Fixed(2.0), style: v.style(ui.Style { bg: if is_on { own.line } else { own.rest } }) })
+                    }
+                }, chosen(is_on))
+            }
+        }
+    }
+}
+
+/// One line of a list to choose from. `body` draws it, and `check` shows at the end of the picked one.
+@inline
+pub fn pick_row<Msg>(mut v: ui.View<Msg>, key: str, label: str, h: f32, is_on: bool, look: ui.Style, check: Icon, enabled: bool, move msg: Msg, body: |mut ui.View<Msg>| -> (), gap: f32 = 6.0) {
+    press(mut v, key, label, ui.Box { h: .Fixed(h), gap, align: .Center }, look, enabled, move msg, { mut v =>
+        v.row("words", ui.Box { h: .Fill, gap, align: .Center }) { mut v => body(mut v) }
+        if is_on { check.draw(mut v) }
+    }, chosen(is_on))
+}
+
+/// The options whose label has `query` in it, whatever the case.
+pub fn matching(labels: [str], query: str) -> Vec<u64> {
+    let wanted = std.text.lower(query.trim())
+    [i for i in 0..labels.len() if std.text.lower(labels[i]).contains(wanted)]
+}

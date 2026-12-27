@@ -1,0 +1,36 @@
+/// What goes in a dialog: a title with a way out, a body that scrolls and a foot for its buttons.
+namespace nako.ui
+
+pub struct DialogLook { pub title: ui.Style, pub note: ui.Style, pub button: ui.Style, pub close: Icon, pub back: Icon = Icon {}, pub button_size: f32 = 24.0 }
+
+/// `back` puts a back button before the title and `close` a close button after it.
+pub struct DialogHead<Msg> { pub title: str, pub note: str = "", pub back: Option<Msg> = .None, pub close: Option<Msg> = .None }
+
+/// How many lines `text` may need in `room`. Words break early, so a wrapped one gets a line to spare.
+fn lines_for(wide: f32, room: f32) -> f32 {
+    if wide <= room || room <= 0.0 { return 1.0 }
+    std.f32.ceil(wide / room) + 1.0
+}
+
+/// How tall the body may be before it scrolls, so the head and foot stay in the window.
+fn body_room(window: f32, room: ui.Insets, head: f32, foot: f32) -> f32 { std.num.max(window - room.top - room.bottom - head - foot, 80.0) }
+
+/// A dialog's parts, drawn inside `dialog`. The body is keyed `body`.
+@inline
+pub fn dialog_parts<Msg: std.Clone>(mut v: ui.View<Msg>, frame: DialogFrame, own: DialogHead<Msg>, look: DialogLook, has_foot: bool, body: |mut ui.View<Msg>| -> (), foot: |mut ui.View<Msg>| -> ()) {
+    let has_note = !own.note.is_empty()
+    let words = frame.w - 40.0 - (if own.back is .Some(_) { look.button_size + 8.0 } else { 0.0 }) - (if own.close is .Some(_) { look.button_size + 12.0 } else { 0.0 })
+    let title_h = lines_for(v.measure_text(own.title, look.title.font), words) * look.title.font.effective_pt() * 1.5
+    let note_h = if has_note { lines_for(v.measure_text(own.note, look.note.font), words) * look.note.font.effective_pt() * 1.5 + 4.0 } else { 0.0 }
+    let most = body_room(v.height(), frame.room, std.num.max(title_h + note_h, look.button_size) + 30.0, if has_foot { 74.0 } else { 0.0 })
+    v.row("head", ui.Box { gap: 12.0, align: if has_note { .Start } else { .Center }, pad: ui.Insets { left: 20.0, top: 17.0, right: 18.0, bottom: 13.0 } }) { mut v =>
+        if own.back is .Some(msg) { icon_action(mut v, "back", "Back", look.back, look.button, msg.clone(), look.button_size) }
+        v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+            v.text_box("title", own.title, .Fill, .Hug, v.style(look.title))
+            if has_note { v.text_box("note", own.note, .Fill, .Hug, v.style(look.note)) }
+        }
+        if own.close is .Some(msg) { icon_action(mut v, "close", "Close", look.close, ui.Style { tab_stop: .Last, ..look.button }, msg.clone(), look.button_size) }
+    }
+    v.scroll("body", ui.Box { h: .Hug, max_h: most, gap: 14.0, pad: ui.Insets { left: 20.0, top: 2.0, right: 20.0, bottom: if has_foot { 6.0 } else { 20.0 } } }) { mut v => body(mut v) }
+    if has_foot { v.row("foot", ui.Box { gap: 8.0, align: .Center, justify: .End, pad: ui.Insets { left: 20.0, top: 14.0, right: 20.0, bottom: 20.0 } }) { mut v => foot(mut v) } }
+}
