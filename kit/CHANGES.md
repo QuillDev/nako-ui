@@ -41,3 +41,5 @@ The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0
 - `ui/linux/wayland_linux.c`: hiding a window drops its `xdg_toplevel` and showing it makes a new one, since Hyprland never configures one that was unmapped.
 - `ui/linux/`: `Window.panel_origin` works on X11 and gives the outer corner that `set_panel_origin` takes. Wayland still gives none.
 - `ui/linux/`: a click carries the modifiers held with it, such as Ctrl, on Wayland and X11.
+- `Style.scroll_x` makes a `scroll` move sideways, for sideways wheels and fingers only (`ui/slab/slab.blood`, `ui/slab/layout.blood`, `ui/routing/routes.blood`, `ui/routing/projection.blood`, `ui/motion/morph.blood`, `ui/step.blood`).
+- `WHEEL_TOUCH` marks a scroll made by a finger that is down. It ends a press, and a control being dragged keeps the finger (`ui/window/core.blood`, `ui/ui_host_abi.h`, `ui/step.blood`).

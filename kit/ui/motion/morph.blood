@@ -62,8 +62,9 @@ fn inherited(t: Tracks, e: Ephemera, d: Decl, row: u64, now: u64) -> [f32; 4] {
         offset[3] += y.v
         if d.kind[i] is .Scroll {
             let scroll = e.scroll_at(d.id[i], now)
-            offset[1] -= scroll.x
-            offset[3] -= scroll.v
+            let axis: u64 = if d.scrolls_x(i) { 0 } else { 1 }
+            offset[axis] -= scroll.x
+            offset[axis + 2] -= scroll.v
         }
         parent = d.parent[i]
     }
