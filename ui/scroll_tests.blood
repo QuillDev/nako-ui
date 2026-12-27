@@ -26,3 +26,57 @@ test "the End key goes to the bottom of the tallest part" {
     assert s.key(-1.0, -1.0, "End", false)
     assert s.offset("page").y == 600.0 && s.offset("side").y == 0.0
 }
+
+priv fn strip_page(_s: u64, mut v: ui.View<u64>) {
+    v.scroll("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.scroll("strip", ui.Box { w: .Fill, h: .Fixed(40.0), style: v.style(ui.Style { scroll_x: true }) }) { mut v =>
+            v.row("items", ui.Box { w: .Hug, h: .Fixed(40.0) }) { mut v => for i in 0..5u64 { v.col_ix(i, ui.Box.fixed(60.0, 40.0)) { mut _v => () } } }
+        }
+        v.rect("rest", ui.Box { h: .Fixed(400.0) })
+    }
+}
+
+priv fn roll(mut w: ui.Scene<u64>, dx: f32, dy: f32) {
+    let state: u64 = 0
+    let shell = ui.FakeShell {}
+    let _ = w.step_outline_with(state, mut shell, ui.OutlineText {}, strip_page)
+    w.input_with(mut state, .Wheel { x: 50.0, y: 20.0, dx, dy, precise: true }, strip_page, { mut _s, move _m, move c => c })
+}
+
+test "a sideways scroll moves only for sideways wheels, stops at its end and leaves the page the rest" {
+    let w = ui.Scene.open<u64>(64, 100.0, 100.0)
+    let page = ui.key("page")
+    let strip = page.child("strip")
+    roll(mut w, 30.0, 5.0)
+    assert w.scroll_of(strip) == 30.0 && w.scroll_of(page) == 0.0
+    roll(mut w, 900.0, 0.0)
+    assert w.scroll_of(strip) == 200.0
+    roll(mut w, 5.0, 25.0)
+    assert w.scroll_of(strip) == 200.0 && w.scroll_of(page) == 25.0
+}
+
+priv fn touch_page(_s: u64, mut v: ui.View<u64>) {
+    v.scroll("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.button_box("tap", "Tap", .Fill, .Fixed(40.0), ui.StyleId.none(), 1)
+        v.rect("slide", ui.Box { h: .Fixed(40.0) })
+        v.on_drag { e => if e.kind is .End { .Some(10) } else { .None } }
+        v.rect("rest", ui.Box { h: .Fixed(400.0) })
+    }
+}
+
+/// Puts a finger down at `y`, moves it 20 up and lifts it. Returns what the page heard and how far it went.
+priv fn swipe(y: f32) -> (u64, f32) {
+    let w = ui.Scene.open<u64>(64, 100.0, 100.0)
+    let heard: u64 = 0
+    let shell = ui.FakeShell {}
+    let _ = w.step_outline_with(heard, mut shell, ui.OutlineText {}, touch_page)
+    for ev in [ui.Input.Down { x: 50.0, y }, ui.Input.Wheel { x: 50.0, y, dy: 20.0, precise: true, touch: true }, ui.Input.Up { x: 50.0, y: y - 20.0 }] {
+        w.input_with(mut heard, ev, touch_page, { mut s, move m, move c => s += m; c })
+    }
+    (heard, w.scroll_of(ui.key("page")))
+}
+
+test "a finger that moves scrolls instead of pressing, unless it holds something that drags" {
+    assert swipe(30.0) == (0, 20.0)
+    assert swipe(60.0) == (10, 0.0)
+}
