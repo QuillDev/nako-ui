@@ -9,3 +9,47 @@ test "a click on a number's unit opens its field" {
     assert p.fields[0].at.has(12.0, 25.0)
     assert p.fields[0].at.has(127.0, 25.0)
 }
+
+struct Login { pass: ui.TextField = ui.TextField {} }
+
+priv fn login_page(s: Login, mut v: ui.View<ui.FieldChange>) {
+    v.text_field("pass", "Password", s.pass, .{ secret: true }, |move c| c)
+}
+
+priv fn send(mut w: ui.Scene<ui.FieldChange>, mut s: Login, ev: ui.Input) {
+    let _ = w.input_with(mut s, ev, login_page, { mut s, move m, move c => let _ = s.pass.apply_change(m); c })
+    let shell = ui.FakeShell {}
+    let _ = w.step_outline_with(s, mut shell, ui.OutlineText {}, login_page)
+}
+
+priv fn shown(w: ui.Scene<ui.FieldChange>) -> str { std.text.from_utf8_lossy(w.slab.v.decl.bytes.view_of()) }
+
+test "a secret field edits the real text by character but shows, speaks and copies none of it" {
+    let w = ui.Scene.open<ui.FieldChange>(64, 200.0, 100.0)
+    let s = Login {}
+    let id = ui.key("pass")
+    let shell = ui.FakeShell {}
+    let _ = w.step_outline_with(s, mut shell, ui.OutlineText {}, login_page)
+    send(mut w, mut s, .Focus { id })
+    send(mut w, mut s, .Commit { text: "zé🙂qx" })
+    assert s.pass.value == "zé🙂qx"
+    assert shown(w).contains("•••••") && !shown(w).contains("z") && !shown(w).contains("🙂")
+    // Two characters back, then remove the one before the caret.
+    send(mut w, mut s, .Key { key: .Left })
+    send(mut w, mut s, .Key { key: .Left })
+    send(mut w, mut s, .Key { key: .Backspace })
+    assert s.pass.value == "zéqx"
+    send(mut w, mut s, .Commit { text: "w" })
+    assert s.pass.value == "zéwqx"
+    // Composed text shows as dots before it is committed.
+    send(mut w, mut s, .Preedit { text: "kx", cursor_start: 2, cursor_end: 2 })
+    assert !std.text.from_utf8_lossy(w.eph.preedit_text()).contains("k")
+    send(mut w, mut s, .Preedit { text: "" })
+    let cmd = ui.Mods { cmd: true }
+    send(mut w, mut s, .Key { key: .Char { ch: 97 }, mods: cmd })
+    send(mut w, mut s, .Key { key: .Char { ch: 99 }, mods: cmd })
+    send(mut w, mut s, .Key { key: .Char { ch: 120 }, mods: cmd })
+    assert w.clipboard == "" && s.pass.value == "zéwqx"
+    send(mut w, mut s, .Commit { text: "new" })
+    assert s.pass.value == "new"
+}
