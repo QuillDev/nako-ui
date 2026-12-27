@@ -951,10 +951,10 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
         let button = shown.style[i].focus_look is .Button
         let inset: f32 = if button { 4.0 } else { 3.0 }
         let ring_w: f32 = if button { 2.0 } else { 3.0 }
-        let ink = match theme {
+        let ink = if shown.style[i].focus_ink is .Some(own) { own } else { match theme {
             ui.tokens.Theme.Dark => ui.Color.from_rgb(if button { 0x2c2c2d } else { 0x094684 }, 1.0)
             ui.tokens.Theme.Light => ui.Color.from_rgb(if button { 0xd8d8d8 } else { 0x82bffd }, 1.0)
-        }
+        } }
         let fq = ui.engine.quad(at.inset(-inset), clip, ui.engine.QUAD_RECT, flags, eff_radius + inset,
             ring_w, clear, ink, 0.0, 0.0, 0.0, alpha)
         let fq2 = if asym {
