@@ -925,6 +925,68 @@ static xkb_keysym_t x11_lookup_core_keysym(const LinuxShell *s, xcb_keycode_t de
     return (uint32_t)key;
 }
 
+// Caps Lock and Num Lock count as modifiers in a grab, so each state of them takes one.
+static uint32_t x11_lock_states(const LinuxShell *s, uint16_t out[4]) {
+    uint16_t num = s->x11_mod_num_lock;
+    out[0] = 0u;
+    out[1] = XCB_MOD_MASK_LOCK;
+    out[2] = num;
+    out[3] = (uint16_t)(num | XCB_MOD_MASK_LOCK);
+    return num ? 4u : 2u;
+}
+
+static void x11_ungrab_hotkey(LinuxShell *s, uint8_t key, uint16_t mods) {
+    uint16_t locks[4];
+    uint32_t n = x11_lock_states(s, locks);
+    for (uint32_t i = 0u; i < n; i++) xcb_ungrab_key(s->xcb, key, s->xroot, (uint16_t)(mods | locks[i]));
+    xcb_flush(s->xcb);
+}
+
+UI_LINUX_INTERNAL uint64_t x11_unregister_hotkey(LinuxShell *s, uint32_t id) {
+    for (uint32_t i = 0u; i < s->x11_hotkey_n; i++) {
+        if (s->x11_hotkeys[i].id != id) continue;
+        x11_ungrab_hotkey(s, s->x11_hotkeys[i].key, s->x11_hotkeys[i].mods);
+        s->x11_hotkeys[i] = s->x11_hotkeys[--s->x11_hotkey_n];
+        return 1u;
+    }
+    return 0u;
+}
+
+// `key` is an X11 keycode, so the hotkey stays on the same physical key in every layout.
+UI_LINUX_INTERNAL uint64_t x11_register_hotkey(LinuxShell *s, uint32_t id, uint64_t key, uint64_t kit_mods) {
+    (void)x11_unregister_hotkey(s, id);
+    if (key < 8u || key > 255u || s->x11_hotkey_n == UI_X11_HOTKEYS) return 0u;
+    uint16_t mods = (uint16_t)(((kit_mods & 1u) ? XCB_MOD_MASK_CONTROL : 0) | ((kit_mods & 2u) ? XCB_MOD_MASK_SHIFT : 0)
+                             | ((kit_mods & 4u) ? XCB_MOD_MASK_1 : 0) | ((kit_mods & 8u) ? XCB_MOD_MASK_4 : 0));
+    uint16_t locks[4];
+    uint32_t n = x11_lock_states(s, locks);
+    bool taken = false;
+    for (uint32_t i = 0u; i < n; i++) {
+        xcb_generic_error_t *err = xcb_request_check(s->xcb, xcb_grab_key_checked(
+            s->xcb, 0, s->xroot, (uint16_t)(mods | locks[i]), (xcb_keycode_t)key, XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC));
+        taken |= err != NULL;
+        free(err);
+    }
+    if (taken || xcb_connection_has_error(s->xcb)) {
+        x11_ungrab_hotkey(s, (uint8_t)key, mods);
+        return 0u;
+    }
+    s->x11_hotkeys[s->x11_hotkey_n].id = id;
+    s->x11_hotkeys[s->x11_hotkey_n].mods = mods;
+    s->x11_hotkeys[s->x11_hotkey_n].key = (uint8_t)key;
+    s->x11_hotkey_n++;
+    return 1u;
+}
+
+static void x11_hotkey_pressed(LinuxShell *s, const xcb_key_press_event_t *kp) {
+    uint16_t held = (uint16_t)(kp->state & (XCB_MOD_MASK_CONTROL | XCB_MOD_MASK_SHIFT | XCB_MOD_MASK_1 | XCB_MOD_MASK_4));
+    for (uint32_t i = 0u; i < s->x11_hotkey_n; i++) {
+        if (s->x11_hotkeys[i].key != kp->detail || s->x11_hotkeys[i].mods != held) continue;
+        ui_linux_push(s, (HostEvent){ .kind = UI_EV_HOTKEY, .a = (int32_t)s->x11_hotkeys[i].id, .t_ns = mono_ns() });
+        return;
+    }
+}
+
 UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
     int screen_num = 0;
     s->xcb = xcb_connect(NULL, &screen_num);
@@ -1066,7 +1128,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
             bool is_rep = x11_repeat_consume_press(
                 &s->x11_has_rel, s->x11_last_rel_detail, s->x11_last_rel_time,
                 synthetic, (uint8_t)kp->detail, (uint32_t)kp->time, (uint32_t)XCB_CURRENT_TIME);
-            if (!s->no_key && s->xkb_st) {
+            if (kp->event == s->xroot) {
+                if (!is_rep) x11_hotkey_pressed(s, kp);
+            } else if (!s->no_key && s->xkb_st) {
                 uint32_t eff_group = x11_effective_group(kp->state, s->x11_has_xkb, s->x11_mod_mode_switch);
                 uint8_t xkb_in_mods = (uint8_t)(kp->state & 0xFFu);
                 if (s->x11_mods_valid && s->xkb_map) {
@@ -1361,6 +1425,7 @@ UI_LINUX_INTERNAL uint64_t x11_clipboard_read(LinuxShell *s, uint8_t *out, uint6
 
 UI_LINUX_INTERNAL void teardown_x11(LinuxShell *s) {
     x11_clip_release(s);
+    s->x11_hotkey_n = 0u;
     free(s->x11_syms);
     s->x11_syms = NULL;
     s->x11_has_xkb = false;

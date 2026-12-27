@@ -920,7 +920,7 @@ uint64_t blood_linux_close(uint64_t host) {
 
 
 uint64_t blood_ui_capabilities(void) {
-    uint64_t caps = UI_CAP_TRIS | UI_CAP_UI_SCALE | UI_CAP_PANEL_ORIGIN;
+    uint64_t caps = UI_CAP_TRIS | UI_CAP_UI_SCALE | UI_CAP_PANEL_ORIGIN | UI_CAP_HOTKEYS;
     // UI_CAP_A11Y stays gated off until a real org.a11y.Bus AT-SPI2 adapter with object
     // registration and siiva{sv} signals is wired (UI_LINUX_A11Y_ENABLED == 0).
 #if UI_LINUX_HAS_ATSPI && UI_LINUX_A11Y_ENABLED
@@ -1258,11 +1258,17 @@ uint64_t blood_ui_renderer(uint64_t host) {
     return s && !s->dead ? ui_gpu_renderer(s->gpu) : 0u;
 }
 
-// Capability-gated hooks (return 0 cleanly while their UI_CAP_* bits are unset on Linux).
+// Wayland has no request for a hotkey.
 uint64_t blood_ui_register_hotkey(uint64_t host, uint64_t id, uint64_t key_code, uint64_t mods) {
-    (void)host; (void)id; (void)key_code; (void)mods; return 0u;
+    BORROW_SHELL(s, host);
+    return s && !s->dead && s->kind == UI_SURFACE_XCB ? x11_register_hotkey(s, (uint32_t)id, key_code, mods) : 0u;
 }
-uint64_t blood_ui_unregister_hotkey(uint64_t host, uint64_t id) { (void)host; (void)id; return 0u; }
+uint64_t blood_ui_unregister_hotkey(uint64_t host, uint64_t id) {
+    BORROW_SHELL(s, host);
+    return s && !s->dead && s->kind == UI_SURFACE_XCB ? x11_unregister_hotkey(s, (uint32_t)id) : 0u;
+}
+
+// Capability-gated hooks (return 0 cleanly while their UI_CAP_* bits are unset on Linux).
 uint64_t blood_ui_set_glass(uint64_t host, const GlassKnobs *knobs, uint64_t count) {
     (void)host; (void)knobs; (void)count; return 0u;
 }
