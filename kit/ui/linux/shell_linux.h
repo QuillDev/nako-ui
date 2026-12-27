@@ -62,6 +62,7 @@
 #define INBOX_CAP   256u
 #define BENCH_MAX   512u
 #define MAX_OUTPUTS 8u
+#define UI_X11_HOTKEYS 16u
 #define TICK_NS     8333333uLL
 // Without a graphics card the processor draws every frame, so animations take fewer.
 #define SLOW_TICK_NS 33333333uLL
@@ -260,6 +261,8 @@ typedef struct LinuxShell {
     uint8_t           x11_xkb_mod_level3;
     uint8_t           x11_xkb_mod_level5;
     uint64_t          x11_mod_kc_bits[4];
+    struct { uint32_t id; uint16_t mods; uint8_t key; } x11_hotkeys[UI_X11_HOTKEYS];
+    uint32_t          x11_hotkey_n;
     char             *x11_xkb_names;
     uint16_t          x11_xkb_names_len;
 
@@ -347,6 +350,8 @@ UI_LINUX_INTERNAL void     teardown_x11(LinuxShell *s);
 UI_LINUX_INTERNAL void     pump_x11(LinuxShell *s);
 UI_LINUX_INTERNAL void     x11_wait(LinuxShell *s, int timeout);
 UI_LINUX_INTERNAL void     x11_set_visible(LinuxShell *s);
+UI_LINUX_INTERNAL uint64_t x11_register_hotkey(LinuxShell *s, uint32_t id, uint64_t key, uint64_t kit_mods);
+UI_LINUX_INTERNAL uint64_t x11_unregister_hotkey(LinuxShell *s, uint32_t id);
 UI_LINUX_INTERNAL uint64_t x11_set_window_level(LinuxShell *s, uint64_t level);
 UI_LINUX_INTERNAL uint64_t x11_window_act(LinuxShell *s, uint64_t act, uint32_t edges);
 UI_LINUX_INTERNAL uint64_t x11_raise(LinuxShell *s);
