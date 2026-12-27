@@ -53,3 +53,56 @@ test "a secret field edits the real text by character but shows, speaks and copi
     send(mut w, mut s, .Commit { text: "new" })
     assert s.pass.value == "new"
 }
+
+priv fn name_page(s: Login, mut v: ui.View<ui.FieldChange>) {
+    v.text_field("name", "Name", s.pass, .{}, |move c| c)
+}
+
+priv fn send_name(mut w: ui.Scene<ui.FieldChange>, mut s: Login, ev: ui.Input) {
+    let _ = w.input_with(mut s, ev, name_page, { mut s, move m, move c => let _ = s.pass.apply_change(m); c })
+    let shell = ui.FakeShell {}
+    let _ = w.step_outline_with(s, mut shell, ui.OutlineText {}, name_page)
+}
+
+priv fn press_name(mut w: ui.Scene<ui.FieldChange>, mut s: Login, times: u64) {
+    for _i in 0..times {
+        send_name(mut w, mut s, .Down { x: 14.0, y: 17.0 })
+        send_name(mut w, mut s, .Up { x: 14.0, y: 17.0 })
+    }
+}
+
+test "a second press in a field selects the word and a third selects everything" {
+    let w = ui.Scene.open_as<ui.FieldChange>(1, 1, 64, 200.0, 100.0)
+    let s = Login {}
+    let shell = ui.FakeShell {}
+    let _ = w.step_outline_with(s, mut shell, ui.OutlineText {}, name_page)
+    send_name(mut w, mut s, .Focus { id: ui.key("name") })
+    send_name(mut w, mut s, .Commit { text: "hello brave" })
+    press_name(mut w, mut s, 2)
+    send_name(mut w, mut s, .Commit { text: "so" })
+    assert s.pass.value == "so brave"
+    send_name(mut w, mut s, .Cancel)
+    press_name(mut w, mut s, 3)
+    send_name(mut w, mut s, .Commit { text: "x" })
+    assert s.pass.value == "x"
+}
+
+priv fn drawn_page(_s: Login, mut v: ui.View<ui.FieldChange>) {
+    v.col("page", ui.Box {}) { mut v =>
+        v.col("box", ui.Box { h: .Fixed(40.0) }) { mut v =>
+            v.text("words", "hello", ui.StyleId.none())
+            v.rect("caret", ui.Box { w: .Fixed(2.0), h: .Fixed(16.0) })
+        }
+        v.describe_field("Message", "hello")
+        v.on_input { move _e => .Pass }
+    }
+}
+
+test "a box the app draws is described as one text field, not the things inside it" {
+    let w = ui.Scene.open_as<ui.FieldChange>(1, 1, 64, 200.0, 100.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_outline_with(Login {}, mut shell, ui.OutlineText {}, drawn_page)
+    let box = ui.key("page").child("box")
+    assert w.a11y.node(box) is .Some(area) && area.role is .TextField && area.bounds.h == 40.0
+    assert !(w.a11y.node(box.child("words")) is .Some(words) && words.role is .TextField)
+}
