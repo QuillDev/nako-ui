@@ -320,10 +320,9 @@ pub fn reconcile(sel: Selection, seen: u64, doc: Document, delta: EditDelta) -> 
     })
 }
 
-/// The committed splice: the prefix, the insertion, then the suffix, in one reserved buffer.
+/// The committed splice: the prefix, the insertion, then the suffix.
 priv fn splice(s: str, lo: u64, hi: u64, insert: str) -> str {
     let out: str = ""
-    std.text.reserve(mut out, s.len - (hi - lo) + insert.len)
     out.push(s[0..lo])
     out.push(insert)
     out.push(s[hi..s.len])

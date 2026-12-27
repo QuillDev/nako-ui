@@ -1507,8 +1507,12 @@ pub fn Frame.swap_shown<Msg>(mut s: ui.engine.Frame<Msg>) {
 
 /// A slab with room for `cap` live nodes (and `cap` simultaneous exiting ghosts), reserved at open.
 pub fn Frame.new<Msg>(cap: u64, vw: f32, vh: f32) -> ui.engine.Frame<Msg> {
+    ui.engine.Frame.over<Msg>(ui.View.new<Msg>(cap, vw, vh), cap)
+}
+
+fn Frame.over<Msg>(move v: ui.View<Msg>, cap: u64) -> ui.engine.Frame<Msg> {
     ui.engine.Frame<Msg> {
-        v: ui.View.new<Msg>(cap, vw, vh)
+        v: move v
         laid: ui.engine.Laid.new(cap)
         sizes: SizeInputs.new(cap)
         shown: ui.engine.Shown.new(cap)

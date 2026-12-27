@@ -787,7 +787,6 @@ fn field_paste<Msg>(mut w: ui.Scene<Msg>, field: ui.Id) -> Option<PendingField> 
 /// `cursor_start` and `cursor_end` into the cleaned text (snapping mid-scalar offsets down).
 priv fn field_single_line_with_cursors(text: str, cursor_start: u32, cursor_end: u32) -> (str, u32, u32) {
     let out: str = ""
-    std.text.reserve(mut out, text.len)
     let raw_s = cursor_start.to_u64()
     let raw_e = cursor_end.to_u64()
     let map_s: u64 = 0u64
