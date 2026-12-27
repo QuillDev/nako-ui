@@ -1639,6 +1639,8 @@ pub struct FieldBinding {
     kind: ui.authority.FieldKind
     value_len: u32 = 0
     read_only: bool = false
+    /// Its text here is dots. Only the app's own `TextField` has the real one.
+    secret: bool = false
     editor: Option<EditorTarget> = .None
 }
 
@@ -2156,7 +2158,7 @@ fn View.sync_simple_field_owners<Msg>(mut v: View<Msg>, a: ui.authority.ControlR
 }
 
 priv fn declare_field_styled<Msg>(mut v: View<Msg>, key: str, label: str, w: Sizing, h: Sizing, font: Font, style_slot: u32, text: str,
-    selection: ui.FieldSelection, rev: u64, kind: ui.authority.FieldKind, read_only: bool) {
+    selection: ui.FieldSelection, rev: u64, kind: ui.authority.FieldKind, read_only: bool, secret: bool = false) {
     v.decl.has_routes = true
     let id = scope_id(v).child(key)
     // An empty editable field displays its label as placeholder text; read-only empties stay blank.
@@ -2171,11 +2173,11 @@ priv fn declare_field_styled<Msg>(mut v: View<Msg>, key: str, label: str, w: Siz
     let value_len = text.len.to_u32()
     v.decl.marks.push(ui.engine.Mark {
         node, multiline_field: kind is .MultiLine, field_label: .Some((at, label.len().to_u32()))
-        flags: if read_only { READ_ONLY } else { 0u8 }
+        flags: (if read_only { READ_ONLY } else { 0u8 }) | (if secret { SECRET } else { 0u8 })
         value_at: v.decl.text_at[node.to_u64()], value_len
     })
     let first_stop = v.field_stops.len().to_u32()
-    v.fields.push(ui.engine.FieldBinding { node, id, selection, text_rev: rev, kind, value_len, read_only, first_stop, stop_count: 0 })
+    v.fields.push(ui.engine.FieldBinding { node, id, selection, text_rev: rev, kind, value_len, read_only, secret, first_stop, stop_count: 0 })
 }
 
 /// Flat `Copy` layout and styling descriptor passed to [[View.field]] and [[View.text_field]].
@@ -2189,6 +2191,17 @@ pub struct FieldSpec {
     /// Explicit font override; `.None` uses `style`'s font (or `ui.Font.body()` when unset).
     font: Option<ui.Font> = Option.None
     style: ui.StyleId = ui.StyleId.none()
+    /// For a password: draws and describes one dot per character, and refuses to copy or cut.
+    secret: bool = false
+}
+
+/// Declares `f`, as dots when it is secret, so the real text never reaches the frame.
+priv fn declare_line<Msg>(mut v: View<Msg>, key: str, label: str, w: Sizing, h: Sizing, font: Font, slot: u32, f: ui.TextField, secret: bool) {
+    if secret {
+        declare_field_styled(mut v, key, label, w, h, font, slot, ui.field_dots(f.value), ui.field_dots_span(f.value, f.selection), f.rev, .SingleLine, f.read_only, true)
+    } else {
+        declare_field_styled(mut v, key, label, w, h, font, slot, f.value, f.selection, f.rev, .SingleLine, f.read_only)
+    }
 }
 
 @budget(max_heap_allocs: 0)
@@ -2203,11 +2216,11 @@ priv fn resolve_field_slot_font(d: ui.engine.Decl, spec: ui.FieldSpec) -> (u32, 
 
 priv fn text_field_declare<Msg>(mut v: View<Msg>, key: str, label: str, f: ui.TextField, spec: ui.FieldSpec) -> Option<ui.FieldChange> {
     let (slot, font) = resolve_field_slot_font(v.decl, spec)
-    declare_field_styled(mut v, key, label, spec.w, spec.h, font, slot, f.value, f.selection, f.rev, .SingleLine, f.read_only)
+    declare_line(mut v, key, label, spec.w, spec.h, font, slot, f, spec.secret)
     if v.request is .Some(_) {
-        return take_field_change(mut v, f)
+        return take_field_change(mut v, f, spec.secret)
     }
-    if v.drag_request is .Some(_) || v.request_consumed || v.reply is .Some(_) || v.input_request is .Some(_) || v.is_probe { return .None }
+    if v.drag_request is .Some(_) || v.request_consumed || v.reply is .Some(_) || v.input_request is .Some(_) || v.is_probe || spec.secret { return .None }
     let count = f.append_stops(mut v.field_stops)
     v.fields[v.fields.len() - 1].stop_count = count
     .None
@@ -2222,13 +2235,18 @@ pub fn View.text_field<Msg>(mut v: View<Msg>, key: str, label: str, f: ui.TextFi
     if emitted is .Some(change) { v.reply = .Some(send(move change)) }
 }
 
-priv fn take_field_change<Msg>(mut v: View<Msg>, f: ui.TextField) -> Option<ui.FieldChange> {
+priv fn take_field_change<Msg>(mut v: View<Msg>, f: ui.TextField, secret: bool) -> Option<ui.FieldChange> {
     if v.request is .Some(request) {
+        let real = if secret { ui.field_real_span(f.value, request.change.selection) } else { request.change.selection }
         if !f.read_only && request.route.target.owner.key == v.last_id().bits
-            && request.route.kind is .SingleLine && f.accepts(request.route.text_rev, request.change) {
+            && request.route.kind is .SingleLine && f.accepts(request.route.text_rev, request.change, real) {
             let pending = move v.request
             v.request = .None
-            if pending is .Some(item) { return .Some(move item.change) }
+            if pending is .Some(item) {
+                let change = move item.change
+                change.selection = real
+                return .Some(move change)
+            }
         }
     }
     .None
@@ -2244,6 +2262,7 @@ priv fn simple_field_declare_in<Msg>(
     font: Font,
     style_slot: u32,
     value: str,
+    secret: bool,
 ) -> Option<str> {
     let id = scope_id(v).child(key)
     let is_probe = v.request is .Some(_) || v.drag_request is .Some(_) || v.request_consumed || v.reply is .Some(_) || v.input_request is .Some(_) || v.is_probe
@@ -2264,9 +2283,9 @@ priv fn simple_field_declare_in<Msg>(
             f.set(clean)
         }
     }
-    declare_field_styled(mut v, key, label, w, h, font, style_slot, f.value, f.selection, f.rev, .SingleLine, f.read_only)
+    declare_line(mut v, key, label, w, h, font, style_slot, f, secret)
     let emitted: Option<str> = if v.request is .Some(_) {
-        let change = take_field_change(mut v, f)
+        let change = take_field_change(mut v, f, secret)
         if change is .Some(item) {
             if existed { book.record_rollback(idx, f) }
             v.request_consumed = true
@@ -2275,7 +2294,7 @@ priv fn simple_field_declare_in<Msg>(
         } else {
             .None
         }
-    } else if !is_probe {
+    } else if !is_probe && !secret {
         let count = f.append_stops(mut v.field_stops)
         v.fields[v.fields.len() - 1].stop_count = count
         .None
@@ -2295,15 +2314,16 @@ priv fn simple_field_declare<Msg>(
     font: Font,
     style_slot: u32,
     value: str,
+    secret: bool,
 ) -> Option<str> {
     let book = std.mem.replace(mut v.simple_fields, ui.engine.SimpleFieldBook {})
     defer { v.simple_fields = move book }
-    simple_field_declare_in(mut v, mut book, key, label, w, h, font, style_slot, value)
+    simple_field_declare_in(mut v, mut book, key, label, w, h, font, style_slot, value, secret)
 }
 
 priv fn simple_field_declare_spec<Msg>(mut v: View<Msg>, key: str, label: str, value: str, spec: ui.FieldSpec) -> Option<str> {
     let (slot, font) = resolve_field_slot_font(v.decl, spec)
-    simple_field_declare(mut v, key, label, spec.w, spec.h, font, slot, value)
+    simple_field_declare(mut v, key, label, spec.w, spec.h, font, slot, value, spec.secret)
 }
 
 /// Declares a single-line text field backed by a plain `str` with engine-held `TextField` state
