@@ -37,3 +37,5 @@ The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0
 - `WindowHost.renderers`, `renderer` and `set_renderer` list what can draw here, say what drew a window, and pick one. Windows takes a new pick for windows opened later (`ui/host/abi.blood`, `ui/ui_host_abi.h`, `ui/ui_host_abi_gen.h`, `ui/linux/`, `android-host/`).
 - `web/js/window.js` can hand the module functions its packages import, such as a renderer's.
 - Updated `kit/` README and `AGENTS.md` package paths from upstream `pkg/` to `kit/`.
+- `Style.scroll_x` makes a `scroll` move sideways, for sideways wheels and fingers only (`ui/slab/slab.blood`, `ui/slab/layout.blood`, `ui/routing/routes.blood`, `ui/routing/projection.blood`, `ui/motion/morph.blood`, `ui/step.blood`).
+- `WHEEL_TOUCH` marks a scroll made by a finger that is down. It ends a press, and a control being dragged keeps the finger (`ui/window/core.blood`, `ui/ui_host_abi.h`, `ui/step.blood`).

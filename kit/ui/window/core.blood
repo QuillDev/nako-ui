@@ -51,6 +51,8 @@ pub const WHEEL_MOMENTUM_SHIFT: u32 = 19u32
 pub const WHEEL_PHASE_MASK: u32 = 0x00070000u32
 pub const WHEEL_MOMENTUM_MASK: u32 = 0x00380000u32
 pub const WHEEL_PRECISE: u32 = 0x00400000u32
+/// A finger on the screen moved this far, after an `EV_DOWN` for the same finger.
+pub const WHEEL_TOUCH: u32 = 0x00800000u32
 
 /// `EV_DOWN` / `EV_UP` `mods` packing (bits 16..17; `0` = Left, `1` = Right, `2` = Middle).
 pub const BUTTON_SHIFT: u32 = 16u32
@@ -502,6 +504,7 @@ pub fn HostEvent.input(ev: ui.engine.HostEvent, pointer_x: f32, pointer_y: f32) 
                 phase: ui.engine.wheel_phase(ev.mods)
                 momentum_phase: ui.engine.wheel_momentum_phase(ev.mods)
                 precise: ui.engine.wheel_precise(ev.mods)
+                touch: (ev.mods & ui.engine.WHEEL_TOUCH) != 0u32
             }
         }
     } else if ev.kind == ui.engine.EV_KEY && ev.a > 0 {

@@ -737,7 +737,7 @@ priv fn grow_w<T: ui.engine.TextSystem>(decl: ui.engine.Decl, widths: Vec<ui.Siz
             stretch_w(decl, widths, i, x0, room, align, mut laid)
         }
         ui.engine.Kind.Scroll | ui.engine.Kind.List { at: _ } | ui.engine.Kind.Stack => {
-            let room = if unnarrowed && px > 0.0 { more(inner_w, widest(decl, i, laid)) } else { inner_w }
+            let room = if decl.scrolls_x(i) || unnarrowed && px > 0.0 { more(inner_w, widest(decl, i, laid)) } else { inner_w }
             stretch_w(decl, widths, i, x0, room, ui.Align.Start, mut laid)
         }
         ui.engine.Kind.Button => {
@@ -898,6 +898,26 @@ pub fn scroll_viewport_h(decl: ui.engine.Decl, i: u64, r: ui.Rect) -> f32 {
     let (_, vh) = inset_span(r.y, r.h, bw)
     let (_, vw) = inset_span(r.x, r.w, bw)
     if vw > 0.0 && vh > 0.0 { vh } else { 0.0 }
+}
+
+/// How much of scroll `i` shows along the way it moves, and how far it can go.
+@budget(max_heap_allocs: 0)
+pub fn scroll_extent(decl: ui.engine.Decl, i: u64, target: Vec<ui.Rect>) -> (f32, f32) {
+    let r = target[i]
+    let (view, extent) = if decl.scrolls_x(i) {
+        let bw = border_w_of(decl, i)
+        let (_, vh) = inset_span(r.y, r.h, bw)
+        let (_, vw) = inset_span(r.x, r.w, bw)
+        let end = decl.end[i].to_u64()
+        let wide: f32 = 0.0
+        loop (j: u64 = i + 1) {
+            if j >= end { break () }
+            wide = more(wide, target[j].w)
+            continue(decl.end[j].to_u64())
+        }
+        (if vh > 0.0 { vw } else { 0.0 }, wide + pad_x(pad_of(decl, i)))
+    } else { (scroll_viewport_h(decl, i, r), content_h_laid(decl, i, target)) }
+    (view, if view > 0.0 { ui.nonneg_f32(extent - view) } else { 0.0 })
 }
 
 /// Pass 2 down: node `i` has its height; each child gets its height and y.
