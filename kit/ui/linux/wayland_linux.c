@@ -876,6 +876,13 @@ static void app_id_of(const char *title, char *out, size_t cap) {
     out[o] = 0;
 }
 
+static void wayland_drop_window(LinuxShell *s) {
+    if (s->deco) { zxdg_toplevel_decoration_v1_destroy(s->deco); s->deco = NULL; }
+    if (s->xdg_top) { xdg_toplevel_destroy(s->xdg_top); s->xdg_top = NULL; }
+    if (s->xdg_surf) { xdg_surface_destroy(s->xdg_surf); s->xdg_surf = NULL; }
+    s->configured = false;
+}
+
 UI_LINUX_INTERNAL void teardown_wayland(LinuxShell *s) {
     drop_clear(s);
     wl_clip_release(s);
@@ -883,9 +890,7 @@ UI_LINUX_INTERNAL void teardown_wayland(LinuxShell *s) {
     if (s->ti) { zwp_text_input_v3_destroy(s->ti); s->ti = NULL; }
     if (s->ti_mgr) { zwp_text_input_manager_v3_destroy(s->ti_mgr); s->ti_mgr = NULL; }
 #endif
-    if (s->deco) { zxdg_toplevel_decoration_v1_destroy(s->deco); s->deco = NULL; }
-    if (s->xdg_top) { xdg_toplevel_destroy(s->xdg_top); s->xdg_top = NULL; }
-    if (s->xdg_surf) { xdg_surface_destroy(s->xdg_surf); s->xdg_surf = NULL; }
+    wayland_drop_window(s);
     wayland_drop_frame(s);
     if (s->wl_surf) { wl_surface_destroy(s->wl_surf); s->wl_surf = NULL; }
     release_wl_keyboard(s);
@@ -926,6 +931,31 @@ UI_LINUX_INTERNAL void teardown_wayland(LinuxShell *s) {
     s->rep_active = false;
 }
 
+// Makes the surface a window. The caller commits it and waits for the first configure.
+static bool wayland_make_window(LinuxShell *s) {
+    s->xdg_surf = xdg_wm_base_get_xdg_surface(s->xdg_base, s->wl_surf);
+    if (!s->xdg_surf) return false;
+    xdg_surface_add_listener(s->xdg_surf, &surf_l, s);
+    s->xdg_top = xdg_surface_get_toplevel(s->xdg_surf);
+    if (!s->xdg_top) return false;
+    xdg_toplevel_add_listener(s->xdg_top, &top_l, s);
+    char app_id[256];
+    app_id_of(s->title, app_id, sizeof(app_id));
+    xdg_toplevel_set_title(s->xdg_top, s->title);
+    xdg_toplevel_set_app_id(s->xdg_top, app_id);
+    if (s->deco_mgr) {
+        s->deco = zxdg_decoration_manager_v1_get_toplevel_decoration(s->deco_mgr, s->xdg_top);
+        if (s->deco) {
+            zxdg_toplevel_decoration_v1_add_listener(s->deco, &deco_l, s);
+            uint32_t mode = s->is_panel || s->frameless
+                ? ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE
+                : ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
+            zxdg_toplevel_decoration_v1_set_mode(s->deco, mode);
+        }
+    }
+    return true;
+}
+
 UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
     uint32_t init_w = s->w_pt, init_h = s->h_pt;
     int32_t init_rate = s->rep_rate, init_delay = s->rep_delay_ms;
@@ -952,26 +982,7 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
         wl_surface_set_buffer_scale(s->wl_surf, sc);
         s->wl_buffer_scale = sc;
     }
-    s->xdg_surf = xdg_wm_base_get_xdg_surface(s->xdg_base, s->wl_surf);
-    if (!s->xdg_surf) goto fail;
-    xdg_surface_add_listener(s->xdg_surf, &surf_l, s);
-    s->xdg_top = xdg_surface_get_toplevel(s->xdg_surf);
-    if (!s->xdg_top) goto fail;
-    xdg_toplevel_add_listener(s->xdg_top, &top_l, s);
-    char app_id[256];
-    app_id_of(s->title, app_id, sizeof(app_id));
-    xdg_toplevel_set_title(s->xdg_top, s->title);
-    xdg_toplevel_set_app_id(s->xdg_top, app_id);
-    if (s->deco_mgr) {
-        s->deco = zxdg_decoration_manager_v1_get_toplevel_decoration(s->deco_mgr, s->xdg_top);
-        if (s->deco) {
-            zxdg_toplevel_decoration_v1_add_listener(s->deco, &deco_l, s);
-            uint32_t mode = s->is_panel || s->frameless
-                ? ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE
-                : ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
-            zxdg_toplevel_decoration_v1_set_mode(s->deco, mode);
-        }
-    }
+    if (!wayland_make_window(s)) goto fail;
 #if UI_LINUX_HAS_TEXT_INPUT
     if (!s->no_key && s->ti_mgr && s->wl_seat) {
         s->ti = zwp_text_input_manager_v3_get_text_input(s->ti_mgr, s->wl_seat);
@@ -1106,9 +1117,12 @@ UI_LINUX_INTERNAL uint64_t wayland_set_visible(LinuxShell *s) {
         wayland_drop_frame(s);
         wl_surface_attach(s->wl_surf, NULL, 0, 0);
         wl_surface_commit(s->wl_surf);
+        // Hyprland never configures a window that was unmapped, so showing it makes a new one.
+        wayland_drop_window(s);
         if (wl_display_flush(s->wl_dpy) < 0 && errno != EAGAIN) { shell_die(s); return 0; }
-        s->configured = false;
     } else if (!s->configured) {
+        if (!s->xdg_top && !wayland_make_window(s)) { wayland_drop_window(s); ui_shell_core_set_visible(&s->core, false); return 0; }
+        sync_wayland_min_size(s);
         wl_surface_commit(s->wl_surf);
         for (int i = 0; i < 50 && !s->configured; i++) {
             if (wl_display_roundtrip(s->wl_dpy) < 0) { ui_shell_core_set_visible(&s->core, false); shell_die(s); return 0; }
