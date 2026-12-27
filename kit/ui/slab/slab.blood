@@ -437,6 +437,8 @@ pub struct Style {
     /// Draw keyboard focus around this shape instead of the larger action box.
     focus_for: ui.Id = ui.NO_KEY
     focus_look: ui.FocusLook = ui.FocusLook.Ring
+    /// The ring's color, or the theme's own.
+    focus_ink: Option<ui.Color> = Option.None
     tab_stop: ui.TabStop = ui.TabStop.Auto
     enter_dy: f32 = 0.0
     vibrancy: bool = false

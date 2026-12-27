@@ -71,12 +71,29 @@ fn reveal_by(lo: f32, hi: f32, from: f32, to: f32) -> f32 {
 
 namespace ui
 
-/// Moves the keyboard and scrolls what it lands on into view.
+/// Gives `id` the keyboard and scrolls it into view. False while it isn't on the page yet.
+@budget(max_heap_allocs: 0)
+pub fn Scene.focus_into_view<Msg>(mut w: ui.Scene<Msg>, id: ui.Id) -> bool {
+    let .Some(ix) = w.slab.v.decl.find(id) else { return false }
+    let i = ix.to_u64()
+    if i >= w.slab.shown.presented.len() || w.slab.shown.id[i] != id { return false }
+    w.eph.pointer_focus = false
+    land(mut w, i)
+    w.pending = w.pending.join(.Paint)
+    true
+}
+
 @budget(max_heap_allocs: 0)
 fn step_arrow<Msg>(mut w: ui.Scene<Msg>, key: ui.KeyIn) -> ui.engine.FrameKind {
     // A control that is still scrolling into view is where the last arrow went.
     let from = if w.pending_focus is .Some(t) { ui.Id { bits: t.owner.key } } else { w.eph.focus }
     let .Some(to) = ui.engine.arrow_target(w.slab.v.decl, w.slab.shown, from, key) else { return .Idle }
+    land(mut w, to)
+    .Paint
+}
+
+@budget(max_heap_allocs: 0)
+priv fn land<Msg>(mut w: ui.Scene<Msg>, to: u64) {
     let id = w.slab.v.decl.id[to]
     let at = w.slab.shown.presented[to]
     let (x, y) = (at.x, at.y)
@@ -106,5 +123,4 @@ fn step_arrow<Msg>(mut w: ui.Scene<Msg>, key: ui.KeyIn) -> ui.engine.FrameKind {
         let _ = focus_button(mut w.eph, ui.Id.none())
         w.pending_focus = .Some(r.target)
     }
-    .Paint
 }
