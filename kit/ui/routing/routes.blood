@@ -257,7 +257,7 @@ fn add_region(mut r: Routing, overlay: bool, area: ui.authority.Region) {
 }
 
 @budget(max_heap_allocs: 0)
-priv fn tab_stop_of(d: Decl, i: u64) -> ui.TabStop {
+fn tab_stop_of(d: Decl, i: u64) -> ui.TabStop {
     let stop = d.styles[d.style[i].to_u64()].tab_stop
     if !(stop is .Auto) { return stop }
     if !(d.kind[i] is .Button) && d.msg[i] is .None && !is_draggable_node(d, i) { .Skip } else { .Auto }

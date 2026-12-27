@@ -1,0 +1,110 @@
+/// Moving the keyboard to the nearest control in the direction of an arrow, as a TV remote does.
+namespace ui.engine
+
+/// `r` turned so the arrow points along the first axis: its two ends that way, then its two ends across.
+@budget(max_heap_allocs: 0)
+priv fn turned(r: ui.Rect, key: ui.KeyIn) -> (f32, f32, f32, f32) {
+    let (right, bottom) = (r.x + r.w, r.y + r.h)
+    match key {
+        .Right => (r.x, right, r.y, bottom)
+        .Left => (0.0 - right, 0.0 - r.x, r.y, bottom)
+        .Up => (0.0 - bottom, 0.0 - r.y, r.x, right)
+        _ => (r.y, bottom, r.x, right)
+    }
+}
+
+/// How far `to` is from `from` for the arrow, or `.None` when it isn't that way. Being out of line costs three times the distance.
+@budget(max_heap_allocs: 0)
+fn arrow_cost(from: ui.Rect, to: ui.Rect, key: ui.KeyIn) -> Option<f32> {
+    if !(from.w > 0.0 && from.h > 0.0 && to.w > 0.0 && to.h > 0.0) { return .None }
+    let (a0, a1, b0, b1) = turned(from, key)
+    let (c0, c1, d0, d1) = turned(to, key)
+    let ahead = (c0 + c1 - a0 - a1) * 0.5
+    if c1 <= a1 + 0.5 || ahead <= 0.5 { return .None }
+    let shared = std.num.max(std.num.min(b1, d1) - std.num.max(b0, d0), 0.0)
+    let gap = std.num.max(std.num.max(b0 - d1, d0 - b1), 0.0)
+    if c0 < a1 - 0.5 && !(c0 > a0 + 0.5 && (shared > 0.0 || ahead > gap)) { return .None }
+    let along = std.num.max(c0 - a1, 0.0)
+    let aside = std.f32.abs(d0 + d1 - b0 - b1) * 0.5
+    let narrow = std.num.max(std.num.min(b1 - b0, d1 - d0), 0.001)
+    let out = std.f32.sqrt(along * along + 9.0 * gap * gap) + (1.0 - std.num.min(shared / narrow, 1.0)) * 2.0 + aside / (aside + 100.0)
+    if std.f32.is_finite(out) { .Some(out) } else { .None }
+}
+
+/// Whether the keyboard can go to node `i`, even when it is scrolled out of sight.
+@budget(max_heap_allocs: 0)
+priv fn takes_arrows(d: Decl, s: Shown, i: u64) -> bool {
+    if !is_focusable_node(d, i) || tab_stop_of(d, i) is .Skip || !(s.alpha[i] > 0.0) { return false }
+    let at = s.presented[i]
+    if !(at.w > 0.0 && at.h > 0.0) || (has_any_disabled(d) && is_disabled_node(d, i)) { return false }
+    !button_covered(d, s, i, backdrop_area(s, i, at))
+}
+
+/// Where the arrow goes from `focus`. From nowhere, down and right start at the first control and up and left at the last.
+@budget(max_heap_allocs: 0)
+fn arrow_target(d: Decl, s: Shown, focus: ui.Id, key: ui.KeyIn) -> Option<u64> {
+    let n = std.num.min(d.len(), s.presented.len())
+    let here: Option<u64> = if focus.is_none() { .None } else if d.find(focus) is .Some(ix) { .Some(ix.to_u64()) } else { .None }
+    let best: Option<(f32, u64)> = .None
+    for i in 0..n {
+        if !takes_arrows(d, s, i) { continue }
+        let .Some(from) = here else {
+            if key is .Down | .Right { return .Some(i) }
+            best = .Some((0.0, i))
+            continue
+        }
+        // A control inside another one is not a step away from it.
+        if (i >= from && i < d.end[from].to_u64()) || (from >= i && from < d.end[i].to_u64()) { continue }
+        let .Some(cost) = arrow_cost(s.presented[from], s.presented[i], key) else { continue }
+        if best is .Some(b) && b.0 <= cost { continue }
+        best = .Some((cost, i))
+    }
+    if best is .Some(b) { .Some(b.1) } else { .None }
+}
+
+/// How far to scroll so `lo..hi` shows inside `from..to` with a little room, keeping the start in sight.
+@budget(max_heap_allocs: 0)
+fn reveal_by(lo: f32, hi: f32, from: f32, to: f32) -> f32 {
+    let room = std.num.min(24.0, std.num.max((to - from - hi + lo) * 0.5, 0.0))
+    if lo - room < from { lo - room - from } else if hi + room > to { std.num.min(hi + room - to, lo - room - from) } else { 0.0 }
+}
+
+namespace ui
+
+/// Moves the keyboard and scrolls what it lands on into view.
+@budget(max_heap_allocs: 0)
+fn step_arrow<Msg>(mut w: ui.Scene<Msg>, key: ui.KeyIn) -> ui.engine.FrameKind {
+    // A control that is still scrolling into view is where the last arrow went.
+    let from = if w.pending_focus is .Some(t) { ui.Id { bits: t.owner.key } } else { w.eph.focus }
+    let .Some(to) = ui.engine.arrow_target(w.slab.v.decl, w.slab.shown, from, key) else { return .Idle }
+    let id = w.slab.v.decl.id[to]
+    let at = w.slab.shown.presented[to]
+    let (x, y) = (at.x, at.y)
+    let up = w.slab.v.decl.parent[to]
+    while up != ui.NO_NODE {
+        let i = up.to_u64()
+        up = w.slab.v.decl.parent[i]
+        if !(w.slab.v.decl.kind[i] is .Scroll) { continue }
+        let box = w.slab.shown.presented[i]
+        let across = w.slab.v.decl.scrolls_x(i)
+        let by = if across { ui.engine.reveal_by(x, x + at.w, box.x, box.x + box.w) } else { ui.engine.reveal_by(y, y + at.h, box.y, box.y + box.h) }
+        if by == 0.0 { continue }
+        let (_, most) = ui.engine.scroll_extent(w.slab.v.decl, i, w.slab.laid.target)
+        let part = w.slab.v.decl.id[i]
+        let was = w.eph.scroll_of(part)
+        if w.eph.scroll_by(part, by, most, w.now_ns) { w.scroll_moved = true }
+        let moved = w.eph.scroll_of(part) - was
+        if across { x -= moved } else { y -= moved }
+    }
+    clear_pending_focus(mut w)
+    if w.control(id) is .Some(pick) {
+        let _ = focus_button(mut w.eph, id)
+        w.eph.focus_owner = .Some(pick.target.owner)
+        let _ = ui.engine.place_field_focus(mut w, id)
+    } else if w.authority.right(id.bits) is .Some(r) && r.enabled {
+        // It takes the keyboard on the next frame, once it shows.
+        let _ = focus_button(mut w.eph, ui.Id.none())
+        w.pending_focus = .Some(r.target)
+    }
+    .Paint
+}

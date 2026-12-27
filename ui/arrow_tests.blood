@@ -1,0 +1,46 @@
+/// Moving around with a remote's arrows.
+namespace nako.ui
+
+priv fn remote_page(_s: u64, mut v: ui.View<u64>) {
+    v.scroll("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.row("top", ui.Box { gap: 10.0 }) { mut v =>
+            v.button_box("a", "A", .Fixed(40.0), .Fixed(40.0), ui.StyleId.none(), 1)
+            v.button_box("b", "B", .Fixed(40.0), .Fixed(40.0), ui.StyleId.none(), 2)
+        }
+        v.rect("space", ui.Box { h: .Fixed(200.0) })
+        v.row("low", ui.Box { gap: 10.0 }) { mut v =>
+            v.button_box("c", "C", .Fixed(40.0), .Fixed(40.0), ui.StyleId.none(), 3)
+            v.button_box("d", "D", .Fixed(40.0), .Fixed(40.0), ui.StyleId.none(), 4)
+        }
+    }
+}
+
+/// Presses `keys` in turn and returns what Enter then presses, and how far the page went.
+priv fn walk(arrows: bool, keys: [ui.KeyIn]) -> (u64, f32) {
+    let w = ui.Scene.open<u64>(64, 100.0, 100.0)
+    w.arrow_focus = arrows
+    let heard: u64 = 0
+    let shell = ui.FakeShell {}
+    let _ = w.step_outline_with(heard, mut shell, ui.OutlineText {}, remote_page)
+    for key in keys {
+        w.input_with(mut heard, .Key { key }, remote_page, { mut s, move m, move c => s = m; c })
+        let _ = w.step_outline_with(heard, mut shell, ui.OutlineText {}, remote_page)
+        let _ = w.step_outline_with(heard, mut shell, ui.OutlineText {}, remote_page)
+    }
+    (heard, w.scroll_of(ui.key("page")))
+}
+
+test "arrows go to the nearest control that way and stop at the edge" {
+    assert walk(true, [.Down, .Enter]) == (1, 0.0)
+    assert walk(true, [.Down, .Right, .Enter]) == (2, 0.0)
+    assert walk(true, [.Down, .Right, .Right, .Enter]) == (2, 0.0)
+}
+
+test "a control out of sight scrolls into view and takes the keyboard" {
+    let (heard, moved) = walk(true, [.Down, .Right, .Down, .Enter])
+    assert heard == 4 && moved == 180.0
+    let (back, top) = walk(true, [.Down, .Right, .Down, .Up, .Enter])
+    assert back == 2 && top == 0.0
+}
+
+test "arrows leave the keyboard alone unless asked" { assert walk(false, [.Down, .Right, .Enter]) == (0, 0.0) }
