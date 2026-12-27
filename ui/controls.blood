@@ -22,16 +22,30 @@ pub fn Icon.draw<Msg>(icon: Icon, mut v: ui.View<Msg>) {
     }
 }
 
+/// The part of a control that takes the press. Its label is never seen, and too small to widen what it covers.
+fn hit<Msg>(mut v: ui.View<Msg>, label: str, look: ui.Style, enabled: bool, flags: u8, move msg: Msg) {
+    let style = ui.Style { font: ui.Font.sized(1.0, 0), color: .Some(ui.Color.clear()), pad: ui.Insets.all(0.0), opacity: 1.0, bg: .Some(look.bg ?? ui.Color.clear()), ..look }
+    v.button_box("hit", label, .Fill, .Fill, v.style(style), move msg)
+    if !enabled || flags != 0 { v.describe(flags | (if enabled { 0 } else { ui.DISABLED }), "") }
+}
+
 /// Anything to press, with whatever `body` draws on it. `look` is the surface and its padding, `label` is what a screen reader says.
 /// While it is off it fades and takes no press or tab stop.
 @inline
 pub fn press<Msg>(mut v: ui.View<Msg>, key: str, label: str, room: ui.Box, look: ui.Style, enabled: bool, move msg: Msg, body: |mut ui.View<Msg>| -> (), flags: u8 = 0) {
     v.stack(key, ui.Box { w: room.w, h: room.h, style: v.style(ui.Style { opacity: if enabled { look.opacity } else { OFF } }) }) { mut v =>
-        // The label is never seen, and too small to widen the button.
-        let under = ui.Style { font: ui.Font.sized(1.0, 0), color: .Some(ui.Color.clear()), pad: ui.Insets.all(0.0), opacity: 1.0, bg: .Some(look.bg ?? ui.Color.clear()), ..look }
-        v.button_box("hit", label, .Fill, .Fill, v.style(under), move msg)
-        if !enabled || flags != 0 { v.describe(flags | (if enabled { 0 } else { ui.DISABLED }), "") }
+        hit(mut v, label, look, enabled, flags, move msg)
         v.row("face", ui.Box { style: v.style(ui.Style { pad: look.pad }), ..room }) { mut v => v.decorative(); body(mut v) }
+    }
+}
+
+/// A `press` whose hover and press colors go over the body, for one that is a picture.
+@inline
+pub fn press_over<Msg>(mut v: ui.View<Msg>, key: str, label: str, room: ui.Box, look: ui.Style, enabled: bool, move msg: Msg, body: |mut ui.View<Msg>| -> (), flags: u8 = 0) {
+    v.stack(key, ui.Box { w: room.w, h: room.h, style: v.style(ui.Style { opacity: if enabled { look.opacity } else { OFF } }) }) { mut v =>
+        let face = ui.Style { radius: look.radius, bg: look.bg, border_w: look.border_w, border: look.border, pad: look.pad }
+        v.row("face", ui.Box { style: v.style(face), ..room }) { mut v => v.decorative(); body(mut v) }
+        hit(mut v, label, ui.Style { bg: .None, border_w: 0.0, ..look }, enabled, flags, move msg)
     }
 }
 
@@ -57,6 +71,15 @@ pub fn menu_item<Msg>(mut v: ui.View<Msg>, key: str, label: str, icon: Icon, h: 
     press(mut v, key, label, ui.Box { h: .Fixed(h), gap: 8.0, align: .Center }, look, enabled, move msg) { mut v =>
         if !icon.is_empty() { icon.draw(mut v) }
         v.text_box("label", label, .Fill, .Fixed(line), words)
+    }
+}
+
+/// The pill that opens a menu, showing what is picked. `mark` goes before the words and `arrow` after them.
+pub fn menu_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, text: str, mark: Icon, arrow: Icon, h: f32, look: ui.Style, enabled: bool, move msg: Msg) {
+    press(mut v, key, label, ui.Box { w: .Hug, h: .Fixed(h), gap: 6.0, align: .Center }, look, enabled, move msg) { mut v =>
+        if !mark.is_empty() { mark.draw(mut v) }
+        v.text("text", text, v.style(ui.Style { font: look.font, color: look.color }))
+        v.row("arrow", ui.Box { w: .Hug }) { mut v => arrow.draw(mut v) }
     }
 }
 
@@ -129,5 +152,18 @@ pub fn switch<Msg>(mut v: ui.View<Msg>, key: str, label: str, is_on: bool, own: 
         if move msg is .Some(send) { v.on_click(move send) }
         if label.len() > 0 { v.describe(if is_on { ui.CHECKED } else { 0 }, label) }
         v.rect("knob", ui.Box { w: .Fixed(own.knob.w), h: .Fixed(own.knob.h), style: v.style(ui.Style { bg: own.ink, radius: own.knob.h / 2.0 }) })
+    }
+}
+
+/// A line with its words on the left and a switch on the right. The whole line takes the press.
+pub fn switch_row<Msg>(mut v: ui.View<Msg>, key: str, label: str, h: f32, is_on: bool, own: SwitchLook, look: ui.Style, enabled: bool, move msg: Msg, w: ui.Sizing = .Fill) {
+    v.stack(key, ui.Box { w, h: .Fixed(h), style: v.style(ui.Style { opacity: if enabled { 1.0 } else { OFF } }) }) { mut v =>
+        hit(mut v, label, look, enabled, 0, move msg)
+        v.describe_switch(is_on)
+        v.row("face", ui.Box { h: .Fill, align: .Center, gap: 16.0, pad: look.pad }) { mut v =>
+            v.decorative()
+            v.text_box("label", label, .Fill, .Fixed(look.font.effective_pt() * 1.5), v.style(ui.Style { font: look.font, color: look.color }))
+            switch(mut v, "track", "", is_on, own, Option<Msg>.None)
+        }
     }
 }
