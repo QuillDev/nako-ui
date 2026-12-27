@@ -25,7 +25,7 @@ priv fn send(mut w: ui.Scene<ui.FieldChange>, mut s: Login, ev: ui.Input) {
 priv fn shown(w: ui.Scene<ui.FieldChange>) -> str { std.text.from_utf8_lossy(w.slab.v.decl.bytes.view_of()) }
 
 test "a secret field edits the real text by character but shows, speaks and copies none of it" {
-    let w = ui.Scene.open<ui.FieldChange>(64, 200.0, 100.0)
+    let w = ui.Scene.open_as<ui.FieldChange>(1, 1, 64, 200.0, 100.0)
     let s = Login {}
     let id = ui.key("pass")
     let shell = ui.FakeShell {}

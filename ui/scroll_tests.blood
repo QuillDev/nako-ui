@@ -44,7 +44,7 @@ priv fn roll(mut w: ui.Scene<u64>, dx: f32, dy: f32) {
 }
 
 test "a sideways scroll moves only for sideways wheels, stops at its end and leaves the page the rest" {
-    let w = ui.Scene.open<u64>(64, 100.0, 100.0)
+    let w = ui.Scene.open_as<u64>(1, 1, 64, 100.0, 100.0)
     let page = ui.key("page")
     let strip = page.child("strip")
     roll(mut w, 30.0, 5.0)
@@ -66,7 +66,7 @@ priv fn touch_page(_s: u64, mut v: ui.View<u64>) {
 
 /// Puts a finger down at `y`, moves it 20 up and lifts it. Returns what the page heard and how far it went.
 priv fn swipe(y: f32) -> (u64, f32) {
-    let w = ui.Scene.open<u64>(64, 100.0, 100.0)
+    let w = ui.Scene.open_as<u64>(1, 1, 64, 100.0, 100.0)
     let heard: u64 = 0
     let shell = ui.FakeShell {}
     let _ = w.step_outline_with(heard, mut shell, ui.OutlineText {}, touch_page)

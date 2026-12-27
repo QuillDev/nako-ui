@@ -46,3 +46,5 @@ The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0
 - `ui/linux/wayland_linux.c`: hiding a window drops its `xdg_toplevel` and showing it makes a new one, since Hyprland never configures one that was unmapped.
 - `ui/linux/`: `Window.panel_origin` works on X11 and gives the outer corner that `set_panel_origin` takes. Wayland still gives none.
 - `ui/linux/`: a click carries the modifiers held with it, such as Ctrl, on Wayland and X11.
+- Tests can open a scene without touching anything shared by the process: `Scene.open_as` takes the number that tells its `ui.Group` handles from another scene's. `Scene.open`, `Scene.open_in` and `View.new` still take a unique one, now once per scene or view instead of once per draw (`ui/view.blood`, `ui/step.blood`, `ui/slab/slab.blood`).
+- Text edits no longer reserve their buffer up front, since `std.text.reserve` keeps Blood from reusing test results (`ui/field/field.blood`, `ui/slab/field.blood`, `doc/doc.blood`).

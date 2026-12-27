@@ -64,25 +64,28 @@ pub struct View<Msg> {
     priv memo_poisoned: bool = false
     /// Set on scoped child views whose `MemoBook` is discarded on exit, skipping memo claim/capture.
     priv memo_uncached: bool = false
-    /// Process-unique nonzero token stamped on `ui.Group` handles for this view and draw/scope.
-    priv group_gen: u64 = 0u64
+    /// Which view this is, stamped on its `ui.Group` handles. A scope's view keeps its parent's.
+    priv number: ui.ViewNumber
+    /// Nonzero token stamped on `ui.Group` handles for this draw or scope.
+    priv group_gen: u64 = 1u64
+    /// The last token given to a draw or scope of this view.
+    priv last_group_gen: u64 = 1u64
 }
 
-@budget(max_heap_allocs: 0)
-priv fn next_group_gen() -> u64 {
-    let id = std.sync.next_unique_id()
-    if id == 0u64 { std.sync.next_unique_id() } else { id }
-}
+/// Tells one view from another. `owner` is unique in the process, and `part` tells a scene's own views apart.
+@derive(Copy, Eq)
+pub struct ViewNumber { owner: u64, part: u8 = 0u8 }
 
 /// An open container, closed exactly once by `View.end`.
 pub linear struct Group {
     priv node: u32
+    priv view: ui.ViewNumber
     priv gen: u64
 }
 
 @budget(max_heap_allocs: 0)
 priv fn Group.into_node(move g: ui.Group) -> u32 {
-    let ui.Group { node, gen: _ } = g
+    let ui.Group { node, view: _, gen: _ } = g
     node
 }
 
@@ -114,6 +117,10 @@ pub fn View.empty<Msg>(vw: f32, vh: f32) -> ui.View<Msg> {
 }
 
 pub fn View.new<Msg>(cap: u64, vw: f32, vh: f32) -> ui.View<Msg> {
+    ui.View.numbered<Msg>(ui.ViewNumber { owner: std.sync.next_unique_id() }, cap, vw, vh)
+}
+
+fn View.numbered<Msg>(number: ui.ViewNumber, cap: u64, vw: f32, vh: f32) -> ui.View<Msg> {
     let open_cap = ui.engine.sub_cap(cap, 64u64, cap)
     let ord_cap = if cap == 0u64 { 1u64 } else { open_cap + 1u64 }
     let next_ord = Vec.with_capacity<u32>(ord_cap)
@@ -132,7 +139,7 @@ pub fn View.new<Msg>(cap: u64, vw: f32, vh: f32) -> ui.View<Msg> {
         hovered: ui.Id.none()
         reads_viewport: false
         reads_hover: false
-        group_gen: next_group_gen()
+        number
     }
 }
 
@@ -173,7 +180,8 @@ pub fn View.begin<Msg>(mut v: ui.View<Msg>) {
     v.edit_gen = v.edit_gen.wrapping_add(1u64)
     v.memo_edit_floor = std.u64.MAX
     v.memo_poisoned = false
-    v.group_gen = next_group_gen()
+    v.last_group_gen += 1u64
+    v.group_gen = v.last_group_gen
 }
 
 /// The viewport's size without marking the frame viewport-dependent, so resizes can relayout.
@@ -536,7 +544,7 @@ priv fn open_box_id<Msg>(mut v: ui.View<Msg>, id: ui.Id, kind: ui.engine.Kind, g
     v.next_ord.push(0u32)
     v.last_closed = ui.NO_NODE
     v.edit_gen = v.edit_gen.wrapping_add(1u64)
-    ui.Group { node, gen: v.group_gen }
+    ui.Group { node, view: v.number, gen: v.group_gen }
 }
 
 /// Same identity domain as `item`: opens a repeated row keyed by `ix`. Close with `View.end`.
@@ -1067,7 +1075,9 @@ priv fn scope_enter<Msg, Child>(mut v: ui.View<Msg>, key: str, start_open: u64, 
         measure_fill_rev: v.measure_fill_rev
         edit_gen: v.edit_gen
         memo_uncached: true
-        group_gen: next_group_gen()
+        number: v.number
+        group_gen: v.last_group_gen + 1u64
+        last_group_gen: v.last_group_gen + 1u64
     }
 }
 
@@ -1109,6 +1119,7 @@ priv fn scope_restore_buffers<Msg, Child>(
     v.reads_measure = v.reads_measure || child.reads_measure
     v.measure_miss = v.measure_miss || child.measure_miss
     v.edit_gen = child.edit_gen
+    v.last_group_gen = child.last_group_gen
     if child.memo_poisoned {
         v.memo.recording = .None
         v.memo_poisoned = true
@@ -1305,7 +1316,7 @@ pub fn View.scope<Msg, Child>(
 pub fn View.try_end<Msg>(mut v: ui.View<Msg>, move g: ui.Group) -> Option<ui.Group> {
     let depth = v.open.len()
     let min_depth = if v.scopes.len() > 0 { v.scopes[v.scopes.len() - 1].depth } else { 0 }
-    if depth > min_depth && g.gen != 0u64 && g.gen == v.group_gen && v.open[depth - 1] == g.node && g.node.to_u64() < v.decl.end.len() {
+    if depth > min_depth && g.view == v.number && g.gen == v.group_gen && v.open[depth - 1] == g.node && g.node.to_u64() < v.decl.end.len() {
         let node = ui.Group.into_node(move g)
         v.last_closed = node
         v.decl.end[node.to_u64()] = v.decl.id.len().to_u32()
