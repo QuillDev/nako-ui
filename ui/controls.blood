@@ -49,6 +49,16 @@ pub fn press_over<Msg>(mut v: ui.View<Msg>, key: str, label: str, room: ui.Box, 
     }
 }
 
+/// A `press` that hands `send` where it is, for one that opens a menu beside itself.
+@inline
+pub fn press_at<Msg>(mut v: ui.View<Msg>, key: str, label: str, room: ui.Box, look: ui.Style, enabled: bool, send: |ui.Rect| -> Msg, body: |mut ui.View<Msg>| -> ()) {
+    v.stack(key, ui.Box { w: room.w, h: room.h, style: v.style(ui.Style { opacity: if enabled { look.opacity } else { OFF } }) }) { mut v =>
+        v.row("hit", ui.Box { h: .Fill, style: v.style(ui.Style { tab_stop: if enabled { .Stop } else { .Skip }, pad: ui.Insets.all(0.0), opacity: 1.0, ..look }) }) { mut v => v.describe(if enabled { 0 } else { ui.DISABLED }, label) }
+        if enabled { v.on_input { move e => if presses(e) { .Send(send(e.rect)) } else { .Pass } } }
+        v.row("face", ui.Box { style: v.style(ui.Style { pad: look.pad }), ..room }) { mut v => v.decorative(); body(mut v) }
+    }
+}
+
 /// The screen reader's words for one of several choices.
 pub fn chosen(is_on: bool) -> u8 { ui.SELECTABLE | (if is_on { ui.SELECTED } else { 0 }) }
 

@@ -29,7 +29,7 @@ pub fn dialog_parts<Msg: std.Clone>(mut v: ui.View<Msg>, frame: DialogFrame, own
             v.text_box("title", own.title, .Fill, .Hug, v.style(look.title))
             if has_note { v.text_box("note", own.note, .Fill, .Hug, v.style(look.note)) }
         }
-        if own.close is .Some(msg) { icon_action(mut v, "close", "Close", look.close, look.button, msg.clone(), look.button_size) }
+        if own.close is .Some(msg) { icon_action(mut v, "close", "Close", look.close, ui.Style { tab_stop: .Last, ..look.button }, msg.clone(), look.button_size) }
     }
     v.scroll("body", ui.Box { h: .Hug, max_h: most, gap: 14.0, pad: ui.Insets { left: 20.0, top: 2.0, right: 20.0, bottom: if has_foot { 6.0 } else { 20.0 } } }) { mut v => body(mut v) }
     if has_foot { v.row("foot", ui.Box { gap: 8.0, align: .Center, justify: .End, pad: ui.Insets { left: 20.0, top: 14.0, right: 20.0, bottom: 20.0 } }) { mut v => foot(mut v) } }
