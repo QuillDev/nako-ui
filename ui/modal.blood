@@ -2,7 +2,11 @@
 namespace nako.ui
 
 @derive(Copy)
-struct ModalLayer<Msg> { start: u64, close: Option<Msg> }
+struct ModalLayer<Msg> { start: u64, close: Option<Msg>, sheet: Option<SheetLayer<Msg>> }
+/// Where a sheet's content starts in the window, how tall it is and the room under it.
+@derive(Copy)
+struct SheetLayer<Msg> { top: f32, h: f32, foot: f32, pull: Option<f32>, close: Msg }
+fn no_sheet<Msg: ?Discard>() -> Option<SheetLayer<Msg>> { .None }
 fn no_modal<Msg: ?Discard>() -> Option<ModalLayer<Msg>> { .None }
 
 pub struct Modal { pub title: str, pub body_h: f32, pub width: f32 = 420.0, pub close_label: str = "Close", pub description: str = "" }
@@ -16,7 +20,7 @@ pub fn Paper.modal<Msg: std.Clone>(mut p: Paper<Msg>, window: Spot, own: Modal, 
     let h = std.f32.max(0.0, std.f32.min(window.h - 100.0, own.body_h))
     let at = window.middle(w + 40.0, h + 76.0)
     let dismiss: Option<Msg> = if p.is_loading || p.is_still { .None } else { .Some(close.clone()) }
-    p.modal_layer = .Some(ModalLayer { start: p.regions.len(), close: move dismiss })
+    p.modal_layer = .Some(ModalLayer { start: p.regions.len(), close: move dismiss, sheet: no_sheet<Msg>() })
     p.buttons = []
     p.fields = []
     p.hints = []
@@ -28,6 +32,41 @@ pub fn Paper.modal<Msg: std.Clone>(mut p: Paper<Msg>, window: Spot, own: Modal, 
     let name = if own.description.is_empty() { "${own.close_label}: ${own.title}" } else { "${own.close_label}: ${own.title} ${own.description}" }
     p.icon_button(spot(at.x + at.w - 48.0, title.y, 36.0, 36.0), IconButton { label: name, icon: "M6 6l12 12M18 6 6 18" }, move close)
     spot(title.x, at.y + 56.0, w, h)
+}
+
+/// Too narrow for a box in the middle, so a dialog comes up from the bottom.
+pub fn is_phone(window: Spot) -> bool { window.w < 600.0 }
+
+/// A modal that is a sheet at the bottom of a phone. `keyboard` is how much of the window's bottom a phone's keyboard covers, and either kind stays clear of it.
+/// Draw the paper with `show_pulled`, keep `pull` from its last `pulled`, and forget it once closed. Everything drawn next is in window coordinates, like the rest of the paper.
+pub fn Paper.phone_modal<Msg: std.Clone>(mut p: Paper<Msg>, window: Spot, keyboard: f32, own: Modal, pull: Option<f32>, move close: Msg) -> Spot {
+    // Reaches as far over the top as the keyboard covers, so its middle is the middle of what still shows.
+    if !is_phone(window) { return p.modal(spot(window.x, window.y - keyboard, window.w, window.h + keyboard), own, move close) }
+    let foot = keyboard + 16.0
+    let body_h = std.f32.max(0.0, std.f32.min(own.body_h, window.h - foot - 56.0 - 38.0))
+    let h = body_h + 56.0
+    let top = window.y + window.h - foot - h
+    p.modal_layer = .Some(ModalLayer { start: p.regions.len(), close: .None, sheet: .Some(SheetLayer { top, h, foot, pull, close: move close }) })
+    p.buttons = []
+    p.fields = []
+    p.hints = []
+    p.open(spot(window.x, top, window.w, h))
+    let body = spot(window.x + 20.0, top + 56.0, std.f32.max(0.0, window.w - 40.0), body_h)
+    p.write(spot(body.x, top + 6.0, body.w, 36.0), p.short(own.title, 18.0, SEMIBOLD, body.w), Type { size: 18.0, face: SEMIBOLD })
+    body
+}
+
+/// The top of an open sheet, handle included, so a notice can go above it.
+pub fn Paper.sheet_top<Msg>(p: Paper<Msg>) -> Option<f32> {
+    if p.modal_layer is .Some(layer) && layer.sheet is .Some(own) { .Some(own.top - HANDLE_H) } else { .None }
+}
+
+/// A dialog's buttons at `y`. A sheet is pulled down or tapped away instead of cancelled, so there the last one takes the whole width.
+pub fn Paper.phone_answers<Msg: std.Clone>(mut p: Paper<Msg>, body: Spot, y: f32, h: f32, all: [(Button, Msg)]) {
+    if p.sheet_top().is_none() { p.answers(body.x + body.w, y, h, all); return }
+    if all.len() == 0 { return }
+    let last = all[all.len() - 1]
+    p.button(spot(body.x, y, body.w, h), last.0, last.1.clone())
 }
 
 pub struct Confirmation { pub title: str, pub message: str, pub accept: str, pub cancel: str = "Cancel", pub width: f32 = 400.0 }

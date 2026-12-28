@@ -15,7 +15,7 @@ fn Gallery.forms(mut g: Gallery) {
     let page = nako.ui.Column { at: nako.ui.spot((full.w - w) / 2.0, 20.0 - dy, w, height) }
     let top = nako.ui.Row { at: page.next(36.0) }
     g.paper.button(top.next(96.0), nako.ui.Button { label: "Gallery", kind: .Plain, icon: "M15 18l-6-6 6-6" }, press("gallery"))
-    g.paper.segments(top.last(140.0), nako.ui.Segments { label: "Theme", words: ["Light", "Dark"], picked: if g.is_dark { 1 } else { 0 } }, [press("light"), press("dark")])
+    g.paper.segments(top.last(180.0), nako.ui.Segments { label: "Theme", words: ["Light", "Dark"], picked: if g.is_dark { 1 } else { 0 }, icons: ["M16 12a4 4 0 1 1-8 0a4 4 0 0 1 8 0M12 2v2M12 20v2M2 12h2M20 12h2", "M20 14a8 8 0 1 1-10-10a7 7 0 0 0 10 10"] }, [press("light"), press("dark")])
     if top.rest().w >= 210.0 {
         g.paper.button(top.last(120.0), nako.ui.Button { label: if g.is_loading { "Show data" } else { "Show loading" } }, press("loading"))
         g.paper.button(top.last(76.0), nako.ui.Button { label: "Skin", is_on: g.is_skinned }, press("skin"))
@@ -59,9 +59,9 @@ fn Gallery.forms(mut g: Gallery) {
     g.paper.is_loading = false
     g.paper.scroll_bars(full, g.scroll)
     if g.over == "modal" {
-        let body = g.paper.modal(full, nako.ui.Modal { title: "Display options", body_h: 148.0 }, press("close"))
+        let body = g.paper.phone_modal(full, 0.0, nako.ui.Modal { title: "Display options", body_h: 148.0 }, g.sheet_pull, press("close"))
         g.map_options(body)
-        g.paper.button(nako.ui.spot(body.x + body.w - 88.0, body.y + body.h - 38.0, 88.0, 38.0), nako.ui.Button { label: "Done", kind: .Main }, press("close"))
+        g.paper.phone_answers(body, body.y + body.h - 38.0, 38.0, [(nako.ui.Button { label: "Done", kind: .Main }, press("close"))])
     }
     if g.over == "reset" {
         g.paper.confirm(full, nako.ui.Confirmation { title: "Reset view?", message: "This restores the default accent, labels, grid and zoom.", accept: "Reset" }, press("close"), press("restore"))

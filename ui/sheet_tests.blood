@@ -13,3 +13,13 @@ test "a sheet follows a pull down, comes back from a short one and closes after 
     e.kind = .Cancel
     assert sheet_pull(e) == .Some(.Let)
 }
+
+test "a dialog is a sheet over the keyboard on a phone and a box in the middle elsewhere" {
+    let p = Paper<u64> {}
+    let body = p.phone_modal(spot(0.0, 0.0, 400.0, 900.0), 300.0, Modal { title: "Add", body_h: 100.0 }, .None, 1)
+    assert body.y + body.h == 584.0 && body.w == 360.0
+    assert p.sheet_top() is .Some(top) && top < body.y
+    let wide = Paper<u64> {}
+    let _ = wide.phone_modal(spot(0.0, 0.0, 1200.0, 900.0), 0.0, Modal { title: "Add", body_h: 100.0 }, .None, 1)
+    assert wide.sheet_top().is_none()
+}

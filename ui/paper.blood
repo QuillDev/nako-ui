@@ -23,7 +23,7 @@ struct Press<Msg> { at: Spot, label: str, msg: Msg, radius: f32, is_on: bool, ov
 /// `at` is all that can be clicked, and `room` where the text goes.
 struct Entry { at: Spot, room: Spot, key: str, label: str, text: str, look: Type }
 
-pub struct Region<Msg> { pub at: Spot, blocks_input: bool = false, blocks: Vec<Block>, words: Vec<Words>, presses: Vec<Press<Msg>>, entries: Vec<Entry>, slides: Vec<Slide> }
+pub struct Region<Msg> { pub at: Spot, blocks_input: bool = false, blocks: Vec<Block>, words: Vec<Words>, presses: Vec<Press<Msg>>, entries: Vec<Entry>, slides: Vec<Slide>, spins: Vec<Spot> }
 
 /// A field that is showing, with the text it opens with.
 pub struct Shown { pub key: str, pub label: str, pub full: str, pub at: Spot }
@@ -55,7 +55,7 @@ pub struct Paper<Msg> { pub regions: Vec<Region<Msg>> = [], pub text: ui.TextSiz
     pub has_host_pictures: bool = false }
 
 /// Starts a region. What is added next goes in it, and shows only inside it.
-pub fn Paper.open<Msg>(mut p: Paper<Msg>, at: Spot) { p.regions.push(Region { at, blocks: [], words: [], presses: [], entries: [], slides: [] }) }
+pub fn Paper.open<Msg>(mut p: Paper<Msg>, at: Spot) { p.regions.push(Region { at, blocks: [], words: [], presses: [], entries: [], slides: [], spins: [] }) }
 priv fn Paper.now<Msg>(p: Paper<Msg>) -> u64 { p.regions.len() - 1 }
 priv fn Paper.shows<Msg>(p: Paper<Msg>, at: Spot) -> bool { p.regions[p.now()].at.meets(at) }
 
@@ -107,6 +107,18 @@ priv fn Paper.mark<Msg>(mut p: Paper<Msg>, at: Spot, text: str, look: Type) {
 }
 /// A shimmering bar where something is still loading.
 pub fn Paper.bar<Msg>(mut p: Paper<Msg>, at: Spot) { p.mark(at, "\u{e003}${std.f32.min(at.h / 2.0, 14.0)}", Type { ink: LINE }) }
+/// A line of a list that is still loading. `i` makes neighbors differ in length, so they don't look like one block.
+pub fn Paper.loading_line<Msg>(mut p: Paper<Msg>, at: Spot, i: u64) {
+    let part: [f32; 4] = [0.52, 0.38, 0.6, 0.45]
+    p.bar(spot(at.x, at.y + (at.h - 14.0) / 2.0, at.w * part[i % 4], 14.0))
+}
+/// Something turning in the middle of `at`, for what has no shape to show yet.
+pub fn Paper.spinner<Msg>(mut p: Paper<Msg>, at: Spot, size: f32 = 28.0) {
+    let own = at.middle(size, size)
+    if !p.shows(own) || at.h < size || at.w < size { return }
+    let i = p.now()
+    p.regions[i].spins.push(own)
+}
 /// Text over as many lines as it needs. Returns its height.
 pub fn Paper.paragraph<Msg>(mut p: Paper<Msg>, x: f32, y: f32, w: f32, text: str, look: Type, leading: f32) -> f32 {
     let lines = p.text.lines(text, look.face, look.size, w)
@@ -225,10 +237,20 @@ priv fn stroke_mark<Msg>(mut v: ui.View<Msg>, t: Theme, i: u64, own: Spot, w: Wo
 }
 
 /// Hands every region to the kit, the first at the bottom. `typed` makes the message for a field from its key and its new text.
+/// A paper with a `phone_modal` needs `show_pulled` instead.
 pub fn Paper.show<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg) {
+    p.show_flat(mut v, typed)
+}
+/// `show`, with the message for how far a finger holds an open sheet down.
+pub fn Paper.show_pulled<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg, pulled: (Option<f32>) -> Msg) {
+    if p.modal_layer is .Some(layer) && layer.sheet is .Some(own) { p.show_sheet(mut v, typed, pulled, layer.start, own); return }
+    p.show_flat(mut v, typed)
+}
+
+priv fn Paper.show_flat<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg) {
     let end = p.regions.len()
     if p.modal_layer is .Some(layer) {
-        p.show_layer(mut v, typed, 0, layer.start)
+        p.show_layer(mut v, typed, 0, layer.start, 0.0)
         v.stack("modal", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: true }) }) { mut v =>
             v.describe_dialog()
             if layer.close is .Some(close) {
@@ -237,19 +259,32 @@ pub fn Paper.show<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (st
                 v.on_click(close.clone())
                 v.decorative()
             }
-            p.show_layer(mut v, typed, layer.start, end)
+            p.show_layer(mut v, typed, layer.start, end, 0.0)
         }
-    } else { p.show_layer(mut v, typed, 0, end) }
+    } else { p.show_layer(mut v, typed, 0, end, 0.0) }
 }
 
-priv fn Paper.show_layer<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg, start: u64, end: u64) {
+priv fn Paper.show_sheet<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg, pulled: (Option<f32>) -> Msg, start: u64, own: SheetLayer<Msg>) {
+    p.show_layer(mut v, typed, 0, start, 0.0)
+    let t = p.theme
+    let look = ui.Style { blocks_input: true, bg: .Some(t.color(PAPER, 1.0)), border_w: 1.0, border: .Some(t.color(LINE, 1.0)) }
+    let frame = SheetFrame { pull: own.pull, foot: own.foot, dim: t.color(SHADE, if t.is_dark { 0.64 } else { 0.32 }), handle: .Some(t.color(INK, 0.25)), look }
+    v.stack("modal", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: true }) }) { mut v =>
+        v.describe_dialog()
+        sheet(mut v, "sheet", frame, own.close.clone(), { y => pulled(y) }) { mut v =>
+            v.stack("content", ui.Box { w: .Fill, h: .Fixed(own.h) }) { mut v => p.show_layer(mut v, typed, start, p.regions.len(), own.top) }
+        }
+    }
+}
+
+priv fn Paper.show_layer<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg, start: u64, end: u64, top: f32) {
     let t = p.theme
     let open_key: str = if p.draft is .Some(draft) { draft.key.clone() } else { "" }
     v.stack("paper", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         for r in start..end {
             let one = p.regions[r]
             let clips = v.style(ui.Style { clip_children: true, overlay: one.blocks_input, blocks_input: one.blocks_input })
-            v.col_at("place", r, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: one.at.x, top: one.at.y, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.col_at("place", r, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: one.at.x, top: one.at.y - top, right: 0.0, bottom: 0.0 } }) { mut v =>
                 v.stack("region", ui.Box { w: .Fixed { pt: one.at.w }, h: .Fixed { pt: one.at.h }, style: clips }) { mut v =>
                     for b in one.blocks {
                         let _ = v.paint_rect(ui.PaintRect {
@@ -290,6 +325,10 @@ priv fn Paper.show_layer<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typ
                     }
                     // Finish the group's paint before stroke_mark opens its first child.
                     if !p.has_host_marks { for i in 0..one.words.len() { if mark_kind(one.words[i].text) == 2u8 { stroke_mark(mut v, t, i, one.at, one.words[i]) } } }
+                    for i in 0..one.spins.len() {
+                        let at = one.spins[i]
+                        v.col_at("spin", i, place(one.at, at)) { mut v => ui.kit.spinner(mut v, "turning", at.w, t.color(GREY, 1.0)) }
+                    }
                     for i in 0..icons.len() {
                         let (at, path, ink) = icons[i]
                         v.col_at("tab icon", i, place(spot(0.0, 0.0, one.at.w, one.at.h), at)) { mut v => icon_strokes(mut v, path, SLIDE_ICON, ink) }
@@ -306,10 +345,12 @@ priv fn Paper.show_layer<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typ
                     }
                     for e in one.entries {
                         // At rest the component draws the value, so the field's own text only shows while it is typed in.
-                        let ink = if p.has_host_marks || open_key == e.key { t.color(e.look.ink, 1.0) } else { ui.Color.clear() }
+                        // The kit would write an empty field's label over the hint.
+                        let own_ink = t.color(e.look.ink, 1.0)
+                        let ink = if !e.text.is_empty() && (p.has_host_marks || open_key == e.key) { own_ink } else { ui.Color.clear() }
                         let look = v.style(ui.Style {
                             bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), border: .Some(ui.Color.clear()),
-                            color: .Some(ink), font: ui.Font.aligned(e.look.size, e.look.face, e.look.align),
+                            color: .Some(ink), caret_ink: .Some(own_ink), font: ui.Font.aligned(e.look.size, e.look.face, e.look.align),
                             pad: ui.Insets { left: e.room.x - e.at.x, top: 0.0, right: e.at.x + e.at.w - e.room.x - e.room.w, bottom: 0.0 },
                         })
                         // The kit wraps text in a box over 2.2 times its size, so a field stays just under that.

@@ -5,6 +5,8 @@ namespace nako.ui
 priv const PULLED: f32 = 72.0
 /// The part at the top that takes the pull, the handle and the title.
 priv const GRIP_H: f32 = 60.0
+/// What the handle takes over the content.
+const HANDLE_H: f32 = 14.0
 priv const HELD: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.001, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.001, bounce: 0.0 } }
 
 /// `pull` is how far a finger holds it down, which the app keeps from the last `pulled`. `handle` colors the bar at the top. `foot` is the room under it.
@@ -49,7 +51,7 @@ pub fn sheet<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, own: SheetFrame, mov
                 }
                 v.decorative()
                 v.col("inside", ui.Box { h: .Hug, gap: own.gap, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: own.foot } }) { mut v =>
-                    v.row("handle", ui.Box { h: .Fixed(14.0), align: .End, justify: .Center }) { mut v =>
+                    v.row("handle", ui.Box { h: .Fixed(HANDLE_H), align: .End, justify: .Center }) { mut v =>
                         v.decorative()
                         v.rect("bar", ui.Box { w: .Fixed(36.0), h: .Fixed(4.0), style: v.style(ui.Style { bg: own.handle, radius: 2.0 }) })
                     }
