@@ -6,7 +6,7 @@ priv const SETTLED_NS: u64 = 150_000_000
 
 /// The width a list was last given, and when that changed.
 @derive(Copy)
-pub struct Rewrap { priv width: f32 = 0.0, priv since: u64 = 0 }
+pub struct Rewrap { pub width: f32 = 0.0, pub since: u64 = 0 }
 
 /// Tells it the list's width now, in nanoseconds. True while the width is still changing, when rows that are `is_far` can keep their old lines.
 /// Ask again on later turns until it is false, then wrap the rest.
