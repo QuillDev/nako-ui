@@ -1,0 +1,19 @@
+/// Keeps a long list of wrapped text quick while its window is being resized.
+namespace nako.ui
+
+/// How long a width has to hold before rows out of view are wrapped again.
+priv const SETTLED_NS: u64 = 150_000_000
+
+/// The width a list was last given, and when that changed.
+@derive(Copy)
+pub struct Rewrap { priv width: f32 = 0.0, priv since: u64 = 0 }
+
+/// Tells it the list's width now, in nanoseconds. True while the width is still changing, when rows that are `is_far` can keep their old lines.
+/// Ask again on later turns until it is false, then wrap the rest.
+pub fn Rewrap.is_moving(mut r: Rewrap, width: f32, now: u64) -> bool {
+    if width != r.width { r.width = width; r.since = now }
+    now - r.since < SETTLED_NS
+}
+
+/// Whether a row is more than a screenful above or below what `view` shows.
+pub fn is_far(row: ui.Rect, view: ui.Rect) -> bool { row.y > view.y + 2.0 * view.h || row.y + row.h < view.y - view.h }
