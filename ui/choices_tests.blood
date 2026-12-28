@@ -82,3 +82,24 @@ test "a key added after a text box works while typing in it" {
     let _ = w.input_with(mut s, .Key { key: .Enter }, note_page, { mut s, move m, move c => s = m; c })
     assert s == "sent"
 }
+
+priv fn paper_page(_s: u64, mut v: ui.View<u64>) {
+    let p = Paper<u64> {}
+    p.open(spot(0.0, 0.0, 200.0, 100.0))
+    p.button(spot(0.0, 0.0, 100.0, 30.0), Button { label: "Off", is_off: true }, 1)
+    p.button(spot(0.0, 40.0, 100.0, 30.0), Button { label: "Go" }, 2)
+    p.show(mut v, { _, _ => 9 })
+}
+
+test "a drawn button that is off is still named for a screen reader, but a press on it does nothing" {
+    let heard: u64 = 0
+    let w = ui.Scene.open_as<u64>(1, 1, 64, 200.0, 100.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_outline_with(heard, mut shell, ui.OutlineText {}, paper_page)
+    assert w.slab.v.decl.marks.any({ m => (m.flags & ui.DISABLED) != 0 })
+    for (y, want) in [(15.0f32, 0u64), (55.0f32, 2u64)] {
+        w.input_with(mut heard, .Down { x: 50.0, y }, paper_page, { mut s, move m, move c => s = m; c })
+        w.input_with(mut heard, .Up { x: 50.0, y }, paper_page, { mut s, move m, move c => s = m; c })
+        assert heard == want
+    }
+}

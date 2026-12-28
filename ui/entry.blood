@@ -36,8 +36,8 @@ pub fn entry<Msg>(mut v: ui.View<Msg>, key: str, label: str, hint: str, f: ui.Te
 }
 
 /// An `entry` for an app that keeps only the text.
-pub fn text_entry<Msg>(mut v: ui.View<Msg>, key: str, label: str, hint: str, text: str, own: EntryLook, send: |move str| -> Msg, w: ui.Sizing = .Fill, icon: Icon = Icon {}) {
+pub fn text_entry<Msg>(mut v: ui.View<Msg>, key: str, label: str, hint: str, text: str, own: EntryLook, send: |move str| -> Msg, w: ui.Sizing = .Fill, icon: Icon = Icon {}, secret: bool = false) {
     entry_box(mut v, key, hint, text.is_empty(), own, w, icon) { mut v, style =>
-        v.field("typed", label, text, ui.FieldSpec { h: .Fixed(own.h), style }) { move next => send(move next) }
+        v.field("typed", label, text, ui.FieldSpec { h: .Fixed(own.h), style, secret }) { move next => send(move next) }
     }
 }

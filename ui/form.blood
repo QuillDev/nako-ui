@@ -28,7 +28,8 @@ pub fn Paper.toggle<Msg>(mut p: Paper<Msg>, at: Spot, own: Switch, move msg: Msg
     let x = if own.is_on { track.x + track.w - h } else { track.x }
     p.block(track, if own.is_off { faded(fill) } else { fill }, radius)
     p.block(spot(x + 3.0, track.y + 3.0, d, d), if own.is_off { faded(thumb) } else { thumb }, std.f32.max(0.0, radius - 3.0))
-    if own.is_off || p.is_still || !p.holds(at) { return }
+    if own.is_off { p.press_off(at, own.label, radius, own.is_on, move msg, true); return }
+    if p.is_still || !p.holds(at) { return }
     p.add_press(Press { at, label: own.label.clone(), radius, is_on: own.is_on, over: .Some(INK), msg: move msg, is_switch: true })
 }
 

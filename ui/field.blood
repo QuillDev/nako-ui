@@ -93,7 +93,7 @@ pub fn Paper.dropdown<Msg>(mut p: Paper<Msg>, at: Spot, own: Dropdown, move msg:
             let y = at.y + at.h * 0.5 + (if own.is_open { 1.0 - d } else { d - 3.0 })
             p.block(spot(at.x + at.w - 22.0 + d, y, 10.0 - d * 2.0, 2.0), PALE, 0.0)
         }
-        if enabled { p.press(at, "${own.label}: ${own.text}", 0.0, own.is_open, .None, move msg) }
+        if enabled { p.press(at, "${own.label}: ${own.text}", 0.0, own.is_open, .None, move msg) } else if own.is_off { p.press_off(at, "${own.label}: ${own.text}", 0.0, false, move msg) }
         return
     }
     if own.is_open { p.frame(at, own.fill, PALE, at.h / 2.0) } else { p.block(at, own.fill, at.h / 2.0) }
@@ -101,6 +101,6 @@ pub fn Paper.dropdown<Msg>(mut p: Paper<Msg>, at: Spot, own: Dropdown, move msg:
     let text = p.short(own.text, own.size, face, at.w - 50.0 - offset)
     p.write(spot(at.x + 13.0 + offset, at.y, at.w - 40.0 - offset, at.h), text, Type { size: own.size, face, ink })
     p.icon(spot(at.x + at.w - 29.0, at.y + (at.h - 16.0) / 2.0, 16.0, 16.0), CHEVRON, ink)
-    if own.is_off { return }
+    if own.is_off { p.press_off(at, "${own.label}: ${own.text}", at.h / 2.0, false, move msg); return }
     p.press(at, "${own.label}: ${own.text}", at.h / 2.0, false, .Some(INK), move msg)
 }

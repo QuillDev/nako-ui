@@ -37,7 +37,7 @@ pub fn Paper.button_named<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, name: s
         p.icon(row.next(own.size + 2.0).middle(own.size + 2.0, own.size + 2.0), own.icon, ink)
         p.write(row.rest(), own.label, look)
     } else { p.write(at, own.label, look) }
-    if own.is_off { return }
+    if own.is_off { p.press_off(at, label, at.h / 2.0, own.is_on, move msg); return }
     p.press(at, label, at.h / 2.0, own.is_on, if is_main { Option<u32>.None } else { .Some(INK) }, move msg)
 }
 
@@ -77,7 +77,7 @@ priv fn Paper.skinned_button<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, name
         room.y -= look.size * lift
         p.write(room, own.label, look)
     }
-    if enabled { p.press(at, name, 0.0, own.is_on, .None, move msg) }
+    if enabled { p.press(at, name, 0.0, own.is_on, .None, move msg) } else if own.is_off { p.press_off(at, name, 0.0, own.is_on, move msg) }
 }
 
 /// A round button with a 24-point icon path, drawn `size` wide. A screen reader says `label`.
@@ -86,6 +86,6 @@ pub struct IconButton { pub label: str, pub icon: str, pub size: f32 = 16.0, pub
 pub fn Paper.icon_button<Msg>(mut p: Paper<Msg>, at: Spot, own: IconButton, move msg: Msg) {
     if p.is_loading { p.bar(at); return }
     p.icon(at.middle(own.size, own.size), own.icon, if own.is_off { faded(INK) } else { INK })
-    if own.is_off { return }
+    if own.is_off { p.press_off(at, own.label, at.w / 2.0, false, move msg); return }
     p.press(at, own.label, at.w / 2.0, false, .Some(INK), move msg)
 }
