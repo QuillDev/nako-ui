@@ -185,11 +185,13 @@ export function connect(e, handle) {
   }, true)
   addEventListener('wheel', v => {
     if (v.ctrlKey || v.metaKey) return
-    v.preventDefault()
-    v.stopImmediatePropagation()
     const unit = v.deltaMode === 1 ? 24 : v.deltaMode === 2 ? innerHeight : 1
     const [dx, dy] = v.shiftKey && !v.deltaX ? [v.deltaY, 0] : [v.deltaX, v.deltaY]
-    if (tell(KIND.wheel, mods(v), v.clientX, v.clientY, dx * unit, dy * unit)) done()
+    // One the app has no use for goes on to the kit, which has scrolling parts of its own.
+    if (!tell(KIND.wheel, mods(v), v.clientX, v.clientY, dx * unit, dy * unit)) return
+    v.preventDefault()
+    v.stopImmediatePropagation()
+    done()
   }, { capture: true, passive: false })
 
   // A finger that moves scrolls, and keeps going for a while after it lifts. One that stays is a tap.

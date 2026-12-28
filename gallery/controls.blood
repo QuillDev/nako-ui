@@ -46,6 +46,9 @@ fn Gallery.draw_more(g: Gallery, mut v: ui.View<Msg>, ink: ui.Color, hover: ui.C
         let strip = nako.ui.SegmentsLook { h: 32.0, track: ui.Style { bg: .Some(hover), color: .Some(grey), radius: 16.0 }, on: ui.Style { bg: .Some(paper), color: .Some(ink), border: .Some(line), border_w: 1.0, radius: 16.0, font } }
         nako.ui.segments(mut v, "span", 180.0, [nako.ui.Part { label: "Day" }, nako.ui.Part { label: "Week" }, nako.ui.Part { label: "Year" }], g.part, strip, true) { i => Msg.Part(i) }
         nako.ui.tabs(mut v, "tabs", ["Day", "Week", "Year"], g.part, nako.ui.TabsLook { font, ink: .Some(ink), quiet: .Some(grey), line: .Some(ink), rest: .Some(line) }) { i => Msg.Part(i) }
+        nako.ui.strip(mut v, "slide", ui.Box { w: .Fixed(150.0), h: .Fixed(34.0), gap: 6.0, align: .Center }) { mut v =>
+            for word in ["Apple", "Banana", "Cherry", "Fig"] { nako.ui.action(mut v, word, word, 30.0, look, true, Msg.Press { what: "slide" }) }
+        }
         let box = nako.ui.EntryLook { look: ui.Style { bg: .Some(paper), color: .Some(ink), border: .Some(line), border_w: 1.0, radius: 17.0, pad: ui.Insets.xy(13.0, 8.0), font }, hint: .Some(grey) }
         nako.ui.entry(mut v, "find", "Find a fruit", "Find a fruit", g.note, box, { move change => Msg.Note(move change) }, .Fixed(200.0), nako.ui.Icon { path: "m21 21-4.34-4.34M19 11a8 8 0 1 1-16 0a8 8 0 0 1 16 0", ink: .Some(grey), size: 15.0 })
     }
