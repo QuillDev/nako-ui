@@ -1,0 +1,13 @@
+namespace nako.ui
+
+test "fit keeps the whole picture, fills a crop, or fits the width of a tall page" {
+    let page = Image { id: ui.ImageId.none(), w: 100.0, h: 200.0 }
+    let tile = ui.Size { w: 60.0, h: 80.0 }
+    let whole = page.fit(tile)
+    assert whole.w == 40.0 && whole.h == 80.0
+    let wide = Image { id: ui.ImageId.none(), w: 200.0, h: 100.0 }
+    let crop = wide.fit(tile, .Cover)
+    assert crop.w == 160.0 && crop.h == 80.0
+    let top = page.fit(ui.Size { w: 50.0, h: 80.0 }, .Width)
+    assert top.w == 50.0 && top.h == 100.0
+}

@@ -1,6 +1,7 @@
 // Native surfaces and font handles stay in the shell. The renderer and scene live in linux_host.
 #define _GNU_SOURCE
 #include <math.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +20,11 @@
 #pragma weak nako_linux_png
 extern uint32_t nako_linux_png(const char *path, const uint32_t *pixels, uint64_t count, uint32_t w, uint32_t h);
 #pragma weak nako_linux_close
+#pragma weak nako_linux_damage
+extern void nako_linux_damage(uint64_t handle, uint32_t *rect, uint64_t count);
+#pragma weak nako_linux_patch
+extern uint64_t nako_linux_patch(uint64_t host, uint64_t id, const uint8_t *rgba, uint64_t len, uint64_t w, uint64_t h,
+                              uint64_t x, uint64_t y, uint64_t right, uint64_t bottom);
 #pragma weak nako_linux_image
 #pragma weak nako_linux_show
 #pragma weak nako_linux_vulkan
@@ -43,6 +49,7 @@ struct UiGpu {
     uint32_t w, h, pw, ph;
     float scale;
     bool software, ready;
+    _Atomic bool exposed;
     uint32_t *pixels;
 };
 
@@ -90,6 +97,10 @@ bool ui_gpu_register_face(UiGpu *g, uint32_t face, const uint8_t *spec, uint64_t
 uint32_t ui_gpu_upload_image(UiGpu *g, uint32_t id, const uint8_t *rgba, uint64_t len, uint32_t w, uint32_t h) {
     return g && rgba && w && h ? nako_linux_image(g->handle, id, rgba, len, w, h) : 0;
 }
+uint64_t ui_gpu_patch(UiGpu *g, uint64_t id, const uint8_t *rgba, uint64_t len, uint64_t w, uint64_t h,
+                              uint64_t x, uint64_t y, uint64_t right, uint64_t bottom) {
+    return nako_linux_patch ? nako_linux_patch(g->handle, id, rgba, len, w, h, x, y, right, bottom) : 0;
+}
 void ui_gpu_release_image(UiGpu *g, uint32_t id) {
     if (g && id) nako_linux_image(g->handle, id, NULL, 0, 0, 0);
 }
@@ -98,17 +109,31 @@ void ui_gpu_release_image(UiGpu *g, uint32_t id) {
 static bool blit(UiGpu *g) {
     if (g->surface.kind == UI_SURFACE_HEADLESS) return true;
 #if UI_LINUX_HAS_SHELL
+    uint32_t rect[4] = {0, 0, g->pw, g->ph};
+    bool exposed = atomic_exchange(&g->exposed, false);
+    if (g->ready && !exposed && nako_linux_damage) nako_linux_damage(g->handle, rect, 4);
+    if (rect[2] > g->pw || rect[3] > g->ph || rect[0] > rect[2] || rect[1] > rect[3]) return false;
+    uint32_t left = rect[0], top = rect[1], w = rect[2] - left, h = rect[3] - top;
+    if (!w || !h) return true;
     if (g->surface.kind == UI_SURFACE_XCB) {
         xcb_connection_t *c = g->surface.display;
         xcb_window_t win = g->surface.xcb_window;
         xcb_gcontext_t gc = xcb_generate_id(c);
         xcb_create_gc(c, gc, win, 0, NULL);
-        uint32_t rows = (xcb_get_maximum_request_length(c) - 16) / g->pw;
-        for (uint32_t y = 0; rows && y < g->ph; y += rows) {
-            uint32_t n = g->ph-y < rows ? g->ph-y : rows;
-            xcb_put_image(c, XCB_IMAGE_FORMAT_Z_PIXMAP, win, gc, g->pw, n, 0, y, 0, g->surface.xcb_depth,
-                          4*g->pw*n, (uint8_t *)(g->pixels + g->pw*y));
+        // XCB expects tight rows. Pack a small rectangle rather than sending the window.
+        uint32_t *packed = w < g->pw ? malloc(4ull*w*h) : NULL;
+        if (packed) {
+            for (uint32_t i = 0; i < h; ++i)
+                memcpy(packed + w*i, g->pixels + g->pw*(top+i) + left, 4ull*w);
+        } else { left = 0; w = g->pw; }
+        const uint32_t *pixels = packed ? packed : g->pixels + g->pw*top;
+        uint32_t rows = (xcb_get_maximum_request_length(c) - 16) / w;
+        for (uint32_t y = 0; rows && y < h; y += rows) {
+            uint32_t n = h-y < rows ? h-y : rows;
+            xcb_put_image(c, XCB_IMAGE_FORMAT_Z_PIXMAP, win, gc, w, n, left, top+y, 0, g->surface.xcb_depth,
+                          4*w*n, (const uint8_t *)(pixels + w*y));
         }
+        free(packed);
         xcb_free_gc(c, gc);
         return rows && xcb_flush(c) > 0;
     }
@@ -154,6 +179,7 @@ uint64_t ui_gpu_render_scene(UiGpu *g, const TriInst *tris, uint32_t tn, const Q
     nako_linux_prefer_cpu(g->handle, prefer_cpu);
     uint32_t result = nako_linux_show(g->handle, (uintptr_t)g->text, g->w, g->h, g->scale, effective, light, side,
         quads, qn, tris, tn, icons, ic, runs, rn, bytes, len, strokes, sn, images, in, clips, cn, g->pixels, g->pw*g->ph);
+    if (!g->software) g->ready = false;
     g->software = result == 2;
     g->ready = result == 1 || (g->software && blit(g));
     if (!g->ready) return 0;
@@ -161,7 +187,7 @@ uint64_t ui_gpu_render_scene(UiGpu *g, const TriInst *tris, uint32_t tn, const Q
     return 1 + ((end.tv_sec-start.tv_sec)*1000000000ll + end.tv_nsec-start.tv_nsec)/1000;
 }
 
-void ui_gpu_show_again(UiGpu *g) { (void)g; }
+void ui_gpu_show_again(UiGpu *g) { if (g) atomic_store(&g->exposed, true); }
 bool ui_gpu_skipped(const UiGpu *g) { return !g || !g->ready; }
 uint64_t ui_gpu_renderer(const UiGpu *g) { return !g || !g->ready ? 0 : g->software || g->surface.kind == UI_SURFACE_HEADLESS ? UI_RENDER_CPU : UI_RENDER_VULKAN; }
 uint64_t blood_ui_renderers(void) { return UI_RENDER_CPU | (nako_linux_vulkan && nako_linux_vulkan() ? UI_RENDER_VULKAN : 0u); }

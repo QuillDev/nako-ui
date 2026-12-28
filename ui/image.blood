@@ -1,0 +1,40 @@
+/// A window image. A host can animate its texture or supply a separate surface.
+namespace nako.ui
+
+/// Reserve the upper half of the surface slots for image placements.
+pub const IMAGE_SLOT: u32 = 0x80000000
+
+@derive(Copy)
+pub enum ImageKind { Still, Animated, Surface }
+
+@derive(Copy)
+pub enum ImageFit { Contain, Cover, Width }
+
+@derive(Copy)
+pub struct Image {
+    pub id: ui.ImageId
+    pub w: f32
+    pub h: f32
+    pub kind: ImageKind = .Still
+}
+
+pub fn Image.animated(im: Image) -> bool { !(im.kind is .Still) }
+
+/// Size of the picture before the surrounding tile clips it.
+pub fn Image.fit(im: Image, area: ui.Size, mode: ImageFit = .Contain) -> ui.Size {
+    if im.w <= 0.0 || im.h <= 0.0 { return ui.Size { w: 0.0, h: 0.0 } }
+    let x = area.w / im.w
+    let y = area.h / im.h
+    let scale = match mode { .Width => x, .Cover => std.num.max(x, y), .Contain => std.num.min(x, y) }
+    ui.Size { w: im.w * scale, h: im.h * scale }
+}
+
+/// Use the texture alone when a separate surface would cover foreground content.
+pub fn Image.draw<Msg>(im: Image, mut v: ui.View<Msg>, key: str, size: ui.Size, radius: f32 = 0.0, allow_surface: bool = true) {
+    let round = v.style(ui.Style { radius, clip_children: true })
+    v.stack(key, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: round }) { mut v =>
+        if im.kind is .Surface && allow_surface {
+            v.surface_styled("picture", im.id.raw | IMAGE_SLOT, .Fixed(size.w), .Fixed(size.h), round)
+        } else { v.image("picture", size, im.id) }
+    }
+}
