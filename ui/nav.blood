@@ -7,6 +7,8 @@ pub struct NavItem { pub label: str, pub is_on: bool = false, pub is_strong: boo
 pub fn Paper.nav_item<Msg>(mut p: Paper<Msg>, at: Spot, own: NavItem, move msg: Msg) {
     let radius = at.h / 2.0
     if own.is_on { p.block(at, if own.is_strong { ACCENT } else { FILL }, radius) }
+    let is_white = own.is_on && own.is_strong
+    let ink = if is_white { ON_ACCENT } else if own.is_off { faded(INK) } else { INK }
     let x = at.x + own.pad
     if own.picture is .Some(one) {
         let edge = (at.h - one.size) / 2.0
@@ -14,18 +16,18 @@ pub fn Paper.nav_item<Msg>(mut p: Paper<Msg>, at: Spot, own: NavItem, move msg: 
         x = at.x + edge + one.size + 8.0
     } else if own.icon.len() > 0 {
         let edge = (at.h - 16.0) / 2.0
-        p.icon(spot(at.x + edge, at.y + edge, 16.0, 16.0), own.icon, INK)
+        p.icon(spot(at.x + edge, at.y + edge, 16.0, 16.0), own.icon, ink)
         x = at.x + edge + 28.0
     }
-    let is_white = own.is_on && own.is_strong
     let face = if own.is_strong { MEDIUM } else if own.is_on { SEMIBOLD } else { REGULAR }
-    p.write(spot(x, at.y, at.x + at.w - x, at.h), own.label, Type { size: own.size, face, ink: if is_white { ON_ACCENT } else if own.is_off { faded(INK) } else { INK } })
+    p.write(spot(x, at.y, at.x + at.w - x, at.h), own.label, Type { size: own.size, face, ink })
     if own.is_off { p.press_off(at, own.label, radius, own.is_on, move msg); return }
     p.press(at, own.label, radius, own.is_on, if is_white { Option<u32>.None } else { .Some(INK) }, move msg)
 }
 
 /// A few words side by side, one of them picked, such as Yes and No. The dark part slides over when another is picked. A screen reader says `label` before each.
-pub struct Segments { pub label: str, pub words: Vec<str>, pub picked: u64 }
+/// `icons` are 24-point paths that go before the words, one for each, or none. A skin shows only the words.
+pub struct Segments { pub label: str, pub words: Vec<str>, pub picked: u64, pub icons: Vec<str> = [] }
 
 /// `messages` has one for each word.
 pub fn Paper.segments<Msg: std.Clone>(mut p: Paper<Msg>, at: Spot, own: Segments, messages: [Msg]) {
