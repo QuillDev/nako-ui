@@ -18,6 +18,7 @@ pub fn Gallery.draw(g: Gallery, mut v: ui.View<Msg>) {
             nako.ui.action(mut v, "preset", "Level", 30.0, action, true, Msg.Press { what: "levels" })
             let title = nako.ui.Captions { ink: .Some(ink), hover: .Some(hover), close_hover: .Some(ui.Color.from_rgb(t.rgb(nako.ui.RED), 1.0)), close: ui.ImageId.none() }
             nako.ui.captions(mut v, title, { _ => Msg.Press { what: "caption" } })
+            if g.photo is .Some(pic) { pic.draw(mut v, "photo", pic.fit(ui.Size { w: 30.0, h: 30.0 }), 6.0) }
         }
         g.draw_more(mut v, ink, hover, line, paper)
         if g.over == "levels" {

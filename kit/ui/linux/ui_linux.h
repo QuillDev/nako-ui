@@ -228,6 +228,8 @@ bool     ui_gpu_on_cpu(const UiGpu *g);
 // Which UI_RENDER_* drew the last frame, or 0.
 uint64_t ui_gpu_renderer(const UiGpu *g);
 bool     ui_gpu_register_face(UiGpu *g, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight);
+uint64_t ui_gpu_patch(UiGpu *g, uint64_t id, const uint8_t *rgba, uint64_t len, uint64_t w, uint64_t h,
+                              uint64_t x, uint64_t y, uint64_t right, uint64_t bottom);
 uint32_t ui_gpu_upload_image(UiGpu *g, uint32_t image, const uint8_t *rgba, uint64_t len, uint32_t w, uint32_t h);
 void     ui_gpu_release_image(UiGpu *g, uint32_t image);
 // Headless only: the last frame as an 8-bit straight-alpha sRGB PNG.

@@ -811,6 +811,13 @@ uint64_t blood_linux_font(uint64_t host, uint64_t face, const uint8_t *spec, uin
     return ui_gpu_register_face(s->gpu, (uint32_t)face, spec, spec_len, (uint32_t)(weight > 3u ? 3u : weight)) ? 1u : 0u;
 }
 
+uint64_t blood_ui_image_patch(uint64_t host, uint64_t id, const uint8_t *rgba, uint64_t len, uint64_t w, uint64_t h,
+                              uint64_t x, uint64_t y, uint64_t right, uint64_t bottom) {
+    BORROW_SHELL(s, host);
+    if (!s || !s->gpu) return 0;
+    return ui_gpu_patch(s->gpu, id, rgba, len, w, h, x, y, right, bottom);
+}
+
 uint64_t blood_linux_image(uint64_t host, uint64_t image, const uint8_t *rgba, uint64_t rgba_len, uint64_t w, uint64_t h) {
     BORROW_SHELL(s, host);
     if (!s || !s->gpu || image > UINT32_MAX || w > UINT32_MAX || h > UINT32_MAX) return 0;
@@ -1574,6 +1581,11 @@ uint64_t blood_linux_font(uint64_t host, uint64_t face, const uint8_t *spec, uin
     return 0;
 }
 
+uint64_t blood_ui_image_patch(uint64_t host, uint64_t id, const uint8_t *rgba, uint64_t len, uint64_t w, uint64_t h,
+                              uint64_t x, uint64_t y, uint64_t right, uint64_t bottom) {
+    (void)host; (void)id; (void)rgba; (void)len; (void)w; (void)h; (void)x; (void)y; (void)right; (void)bottom;
+    return 0;
+}
 uint64_t blood_linux_image(uint64_t host, uint64_t image, const uint8_t *rgba, uint64_t rgba_len, uint64_t w, uint64_t h) {
     (void)host; (void)image; (void)rgba; (void)rgba_len; (void)w; (void)h;
     errno = ENOSYS;
