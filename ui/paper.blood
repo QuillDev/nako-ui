@@ -16,7 +16,7 @@ pub struct Type { pub size: f32 = 13.0, pub face: u8 = 0u8, pub ink: u32 = 0x100
 struct Block { at: Spot, fill: u32, alpha: f32, radius: f32, border: Option<u32>, line: f32 }
 struct Words { at: Spot, text: str, look: Type }
 struct Slide { at: Spot, label: str, words: Vec<str>, picked: u64 }
-struct Press<Msg> { at: Spot, label: str, msg: Msg, radius: f32, is_on: bool, over: Option<u32>, is_switch: bool = false }
+struct Press<Msg> { at: Spot, label: str, msg: Msg, radius: f32, is_on: bool, over: Option<u32>, is_switch: bool = false, is_off: bool = false }
 /// `at` is all that can be clicked, and `room` where the text goes.
 struct Entry { at: Spot, room: Spot, key: str, label: str, text: str, look: Type }
 
@@ -129,8 +129,14 @@ pub fn Paper.press<Msg>(mut p: Paper<Msg>, at: Spot, label: str, radius: f32, is
     p.add_press(Press { at, label: label.clone(), msg: move msg, radius, is_on, over })
 }
 
+/// A control that can't be used now. A screen reader still finds it, and it takes no press or tab stop.
+fn Paper.press_off<Msg>(mut p: Paper<Msg>, at: Spot, label: str, radius: f32, is_on: bool, move msg: Msg, is_switch: bool = false) {
+    if p.is_still || p.is_loading || !p.holds(at) { return }
+    p.add_press(Press { at, label: label.clone(), msg: move msg, radius, is_on, over: .None, is_switch, is_off: true })
+}
+
 fn Paper.add_press<Msg>(mut p: Paper<Msg>, move own: Press<Msg>) {
-    p.buttons.push(own.at)
+    if !own.is_off { p.buttons.push(own.at) }
     if !p.shows(own.at) { return }
     let i = p.now()
     p.regions[i].presses.push(move own)
@@ -255,6 +261,7 @@ priv fn Paper.show_layer<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typ
                         v.col_at("press", i, place(one.at, b.at)) { mut v =>
                             v.button_box(b.label, b.label, .Fixed { pt: b.at.w }, .Fixed { pt: b.at.h }, look, b.msg.clone())
                             if b.is_switch { v.describe_switch(b.is_on) } else { v.describe(ui.SELECTABLE | (if b.is_on { ui.SELECTED } else { 0u8 }), "") }
+                            if b.is_off { v.describe(ui.DISABLED, "") }
                         }
                     }
                     for e in one.entries {

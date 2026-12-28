@@ -20,7 +20,7 @@ pub fn Paper.nav_item<Msg>(mut p: Paper<Msg>, at: Spot, own: NavItem, move msg: 
     let is_white = own.is_on && own.is_strong
     let face = if own.is_strong { MEDIUM } else if own.is_on { SEMIBOLD } else { REGULAR }
     p.write(spot(x, at.y, at.x + at.w - x, at.h), own.label, Type { size: own.size, face, ink: if is_white { ON_ACCENT } else if own.is_off { faded(INK) } else { INK } })
-    if own.is_off { return }
+    if own.is_off { p.press_off(at, own.label, radius, own.is_on, move msg); return }
     p.press(at, own.label, radius, own.is_on, if is_white { Option<u32>.None } else { .Some(INK) }, move msg)
 }
 
