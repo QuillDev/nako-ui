@@ -72,7 +72,7 @@ Black-and-white (plus custom accent) UI components for [Blood](https://github.co
 
 ## Develop
 
-From the repository root with Blood 0.0.24:
+From the repository root with Blood 0.0.25:
 
 ```sh
 scripts/check.sh

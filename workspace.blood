@@ -1,5 +1,5 @@
 /// Shared components, the UI kit and browser apps.
 Workspace {
     members: ["ui", "web", "gallery", "gallery-web", "example", "kit/*"]
-    toolchain: "0.0.24"
+    toolchain: "0.0.25"
 }
