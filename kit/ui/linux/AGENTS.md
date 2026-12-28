@@ -1,6 +1,6 @@
 # Linux host behind `ui.Window`
 
-Wayland (xdg-shell), X11 (XCB) or headless. `ui.linux` handles input, sizing and accessibility changes. `linux-host` prepares scenes for the renderer. The shell owns the connections and native handles. HarfBuzz, FreeType and Fontconfig provide text. Android also builds the text engine separately.
+Wayland (xdg-shell), X11 (XCB) or headless. `ui.linux` handles input, sizing and accessibility changes. `linux-host` prepares scenes for the renderer. The shell owns the connections and native handles. `nako-text` places and draws ordinary text, HarfBuzz and FreeType the rest, and Fontconfig finds the fonts. Android also builds the text engine separately.
 
 ## Check
 

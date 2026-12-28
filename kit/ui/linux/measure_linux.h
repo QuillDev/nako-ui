@@ -75,10 +75,12 @@ UI_LINUX_DEP_LIB("freetype");
 #include <hb.h>
 #include <hb-ft.h>
 #include "emoji_linux.h"
+#include "letters_linux.h"
 
 #define MEASURE_PATH_CAP  1024u
 #define MEASURE_FONT_CAP  64u
 #define MEASURE_REG_CAP   256u
+#define MEASURE_GLYPHS    4096u
 
 typedef struct {
     char     path[MEASURE_PATH_CAP];
@@ -99,6 +101,7 @@ typedef struct {
     uint64_t   path_hash;
     int        face_ix;
     uint32_t   px_q4;
+    UiFontFile file;
     FT_Face    ft;
     hb_font_t *hb;
     uint64_t   last_use;
@@ -111,12 +114,13 @@ typedef struct {
     FT_Library        ft;
     hb_buffer_t      *buf;
     MeasureFaceFile   sys_faces[UI_FACE_USER];
-    MeasureFaceFile   fallback;
+    MeasureFaceFile   fallback, cjk, korean;
     UiEmoji           emoji;
     MeasureRegFace    reg_faces[MEASURE_REG_CAP];
     MeasureSizedFont  fonts[MEASURE_FONT_CAP];
     uint64_t          clock;
     MeasureWidthEntry widths[MEASURE_WIDTH_CAP];
+    UiPlaced          placed[MEASURE_GLYPHS];
 } UiMeasureCtx;
 
 static pthread_mutex_t g_measure_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -209,6 +213,8 @@ static bool ui_measure_ensure_init_locked(void) {
         !ui_measure_fc_find(FC_FAMILY, "Noto Sans", FC_WEIGHT_REGULAR, true, &g_measure.fallback)) {
         g_measure.fallback = g_measure.sys_faces[0];
     }
+    ui_measure_fc_find(FC_LANG, "ja", FC_WEIGHT_REGULAR, false, &g_measure.cjk);
+    ui_measure_fc_find(FC_LANG, "ko", FC_WEIGHT_REGULAR, false, &g_measure.korean);
     if (!g_measure.sys_faces[0].set) {
         g_measure.failed = true;
         return false;
@@ -238,10 +244,12 @@ static MeasureSizedFont *ui_measure_get_sized_locked(const MeasureFaceFile *ff, 
     if (slot->used) {
         if (slot->hb) hb_font_destroy(slot->hb);
         if (slot->ft) FT_Done_Face(slot->ft);
+        ui_font_close(&slot->file);
         memset(slot, 0, sizeof(*slot));
     }
     FT_Face ft_face = NULL;
-    if (FT_New_Face(g_measure.ft, ff->path, ff->face_ix, &ft_face) != 0) return NULL;
+    UiFontFile file;
+    if (!ui_font_open(g_measure.ft, ff->path, ff->face_ix, &file, &ft_face)) return NULL;
     if (FT_Set_Char_Size(ft_face, 0, (FT_F26Dot6)(px_q4 * 16u), 72, 72) != 0) {
         bool selected = false;
         if (ft_face->num_fixed_sizes > 0 && ft_face->available_sizes) {
@@ -256,18 +264,21 @@ static MeasureSizedFont *ui_measure_get_sized_locked(const MeasureFaceFile *ff, 
         }
         if (!selected) {
             FT_Done_Face(ft_face);
+            ui_font_close(&file);
             return NULL;
         }
     }
     hb_font_t *hb = hb_ft_font_create_referenced(ft_face);
     if (!hb) {
         FT_Done_Face(ft_face);
+        ui_font_close(&file);
         return NULL;
     }
     memcpy(slot->path, ff->path, sizeof(slot->path));
     slot->path_hash = ff->path_hash;
     slot->face_ix = ff->face_ix;
     slot->px_q4 = px_q4;
+    slot->file = file;
     slot->ft = ft_face;
     slot->hb = hb;
     slot->last_use = ++g_measure.clock;
@@ -336,23 +347,34 @@ static void ui_measure_forget_text(const UiText *t) {
 // The width in pixels of text[at, end) without its emoji, as shape_plain in text_linux.c lays it out.
 static double ui_measure_plain_locked(MeasureSizedFont *f, MeasureSizedFont *fb, const uint8_t *text, uint64_t text_len, uint32_t at, uint32_t end) {
     if (at >= end) return 0.0;
-    hb_buffer_clear_contents(g_measure.buf);
-    hb_buffer_add_utf8(g_measure.buf, (const char *)text, (int)text_len, at, (int)(end - at));
-    hb_buffer_guess_segment_properties(g_measure.buf);
-    hb_shape(f->hb, g_measure.buf, NULL, 0);
-    unsigned int count = 0;
-    const hb_glyph_info_t *info = hb_buffer_get_glyph_infos(g_measure.buf, &count);
-    const hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(g_measure.buf, &count);
+    int32_t got = ui_letters_place ? ui_letters_place(f->file.bytes, f->file.len, f->file.index, text + at, end - at,
+        (float)f->px_q4 * 0.25f, g_measure.placed, MEASURE_GLYPHS) : -1;
+    // More glyphs than fit are left to HarfBuzz, so a long run is measured whole.
+    if (got == (int32_t)MEASURE_GLYPHS) got = -1;
+    unsigned int count = got < 0 ? 0u : (unsigned int)got;
+    const hb_glyph_info_t *info = NULL;
+    const hb_glyph_position_t *pos = NULL;
+    if (got < 0) {
+        hb_buffer_clear_contents(g_measure.buf);
+        hb_buffer_add_utf8(g_measure.buf, (const char *)text, (int)text_len, at, (int)(end - at));
+        hb_buffer_guess_segment_properties(g_measure.buf);
+        hb_shape(f->hb, g_measure.buf, NULL, 0);
+        info = hb_buffer_get_glyph_infos(g_measure.buf, &count);
+        pos = hb_buffer_get_glyph_positions(g_measure.buf, &count);
+    }
     double w_px = 0.0;
     for (unsigned int i = 0; i < count; i++) {
-        if (info[i].codepoint == 0u && fb && fb->used) {
-            FT_UInt fg = FT_Get_Char_Index(fb->ft, ui_utf8_scalar_at(text, (uint32_t)text_len, info[i].cluster));
-            if (fg != 0u && FT_Load_Glyph(fb->ft, fg, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) == 0) {
-                w_px += (double)fb->ft->glyph->advance.x / 64.0;
-                continue;
-            }
+        uint32_t gid = got < 0 ? info[i].codepoint : g_measure.placed[i].glyph;
+        double step = got < 0 ? (double)pos[i].x_advance / 64.0 : (double)g_measure.placed[i].step;
+        uint32_t cluster = got < 0 ? info[i].cluster : at + g_measure.placed[i].from;
+        for (int k = 0; gid == 0u && k < 3; k++) {
+            const MeasureSizedFont *other = k == 0 ? fb : ui_measure_get_sized_locked(k == 1 ? &g_measure.cjk : &g_measure.korean, f->px_q4);
+            if (!other || !other->used) continue;
+            gid = FT_Get_Char_Index(other->ft, ui_utf8_scalar_at(text, (uint32_t)text_len, cluster));
+            if (gid != 0u && FT_Load_Glyph(other->ft, gid, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) == 0) step = (double)other->ft->glyph->advance.x / 64.0;
+            else gid = 0u;
         }
-        w_px += (double)pos[i].x_advance / 64.0;
+        w_px += step;
     }
     return w_px;
 }
