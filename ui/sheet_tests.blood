@@ -1,0 +1,15 @@
+namespace nako.ui
+
+test "a sheet follows a pull down, comes back from a short one and closes after a long one" {
+    let e = ui.DragEvent { kind: .Move, x: 0.0, y: 0.0, start_x: 0.0, start_y: 0.0, dx: 0.0, dy: 30.0, rect: ui.Rect.new(0.0, 0.0, 390.0, 60.0) }
+    assert sheet_pull(e) == .Some(.Hold(30.0))
+    e.dy = -30.0
+    assert sheet_pull(e) == .Some(.Hold(0.0))
+    e.kind = .End
+    e.dy = 30.0
+    assert sheet_pull(e) == .Some(.Let)
+    e.dy = 140.0
+    assert sheet_pull(e) == .Some(.Close)
+    e.kind = .Cancel
+    assert sheet_pull(e) == .Some(.Let)
+}

@@ -1,0 +1,64 @@
+/// A phone's dialog: a panel that rises from the bottom of the window and is pulled down to close.
+namespace nako.ui
+
+/// How far down it has to be pulled before letting go closes it.
+priv const PULLED: f32 = 72.0
+/// The part at the top that takes the pull, the handle and the title.
+priv const GRIP_H: f32 = 60.0
+priv const HELD: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.001, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.001, bounce: 0.0 } }
+
+/// `pull` is how far a finger holds it down, which the app keeps from the last `pulled`. `handle` colors the bar at the top. `foot` is the room under it.
+pub struct SheetFrame { pub pull: Option<f32> = .None, pub gap: f32 = 0.0, pub top: f32 = 24.0, pub foot: f32 = 0.0, pub radius: f32 = 22.0, pub dim: ui.Color, pub handle: Option<ui.Color>, pub look: ui.Style }
+
+/// What a drag on the handle comes to.
+@derive(Copy, Eq)
+pub enum SheetPull { Hold(f32), Let, Close }
+
+fn sheet_pull(e: ui.DragEvent) -> Option<SheetPull> {
+    match e.kind {
+        .Start => .None,
+        .Move => .Some(.Hold(std.num.max(e.dy, 0.0))),
+        .End => .Some(if e.dy >= PULLED { SheetPull.Close } else { SheetPull.Let }),
+        .Cancel => .Some(.Let),
+    }
+}
+
+/// How much of the shade shows with the sheet `down` points under its place.
+fn sheet_shade(down: f32, window: f32) -> f32 { if window > 0.0 { std.num.clamp(1.0 - down / window, 0.0, 1.0) } else { 1.0 } }
+
+/// Escape, a press outside or a pull sends `close`. `pulled` keeps `pull`.
+@inline
+pub fn sheet<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, own: SheetFrame, move close: Msg, pulled: |Option<f32>| -> Msg, body: |mut ui.View<Msg>| -> ()) {
+    let (w, h) = (v.width(), v.height())
+    v.stack(key, ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, clip_children: true, blocks_input: own.look.blocks_input }) }) { mut v =>
+        let down = std.num.max(v.spring_from("down", h, own.pull ?? 0.0, if own.pull is .Some(_) { HELD } else { ui.motion.GLIDE }), 0.0)
+        v.key(.Escape, ui.Mods {}, close.clone())
+        v.rect("behind", ui.Box { h: .Fill, style: v.style(ui.Style { tab_stop: .Skip, opacity: sheet_shade(down, h), bg: .Some(own.dim), hover_bg: .Some(own.dim), pressed_bg: .Some(own.dim) }) })
+        v.on_click(close.clone())
+        v.decorative()
+        // Taller than the window by how far down it is, so the panel at its end goes under the edge.
+        v.col("place", ui.Box { h: .Fixed(h + down), justify: .End, pad: ui.Insets { left: 0.0, top: own.top, right: 0.0, bottom: 0.0 } }) { mut v =>
+            let look = ui.Style { overlay: true, radii: .Some(ui.CornerRadii { tl: own.radius, tr: own.radius, br: 0.0, bl: 0.0 }), ..own.look }
+            v.stack("panel", ui.Box { w: .Fixed(w), h: .Hug, style: v.style(look) }) { mut v =>
+                v.key(.Escape, ui.Mods {}, close.clone())
+                v.rect("grip", ui.Box { w: .Fixed(w), h: .Fixed(GRIP_H), style: v.style(ui.Style { tab_stop: .Skip, bg: .Some(ui.Color.clear()) }) })
+                v.on_drag { e =>
+                    let .Some(now) = sheet_pull(e) else { return .None }
+                    if now is .Close { return .Some(close.clone()) }
+                    .Some(pulled(if now is .Hold(y) { .Some(y) } else { .None }))
+                }
+                v.decorative()
+                v.col("inside", ui.Box { h: .Hug, gap: own.gap, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: own.foot } }) { mut v =>
+                    v.row("handle", ui.Box { h: .Fixed(14.0), align: .End, justify: .Center }) { mut v =>
+                        v.decorative()
+                        v.rect("bar", ui.Box { w: .Fixed(36.0), h: .Fixed(4.0), style: v.style(ui.Style { bg: own.handle, radius: 2.0 }) })
+                    }
+                    body(mut v)
+                }
+            }
+        }
+    }
+}
+
+/// Where a finger pulls the sheet that is keyed `sheet`, for a host that has to know before the finger moves.
+pub fn sheet_grip<Msg>(w: ui.Scene<Msg>, sheet: ui.Id) -> Option<ui.Rect> { w.rect_of(sheet.child("place").child("panel").child("grip")) }

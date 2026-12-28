@@ -52,3 +52,5 @@ The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0
 - A double press in a single-line field selects the word and a triple press selects everything (`ui/step.blood`, `ui/slab/field.blood`, `ui/routing/ephemera.blood`).
 - `View.describe_field` tells hosts that a node taking `on_input` is a text field the app draws itself (`ui/view.blood`).
 - Color emoji on Android: the phone's own text code measures and draws them, since FreeType can't read its emoji fonts here. The host passes its Java VM to `ui_text_android_vm` first; without it they stay ordinary text (`ui/linux/emoji_android.h`, `ui/linux/emoji_linux.h`, `ui/linux/text_linux.c`).
+- `View.spring_from` starts a new spring somewhere other than its target, for something that moves into place as it appears (`ui/view.blood`, `ui/motion/book.blood`).
+- Focus sent to a control that is out of view waits while a `View.spring` moves, so a field in a panel that slides in gets it (`ui/step.blood`).

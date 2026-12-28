@@ -44,11 +44,14 @@ priv fn SpringBook.find(b: ui.engine.SpringBook, id: ui.Id) -> Option<u64> {
 
 /// The spring `id` at `now_ns`, on its way to `target`. A new one starts there. The first ask of
 /// a draw sets the target; a second one with the same name only reads it.
-fn SpringBook.at(mut b: ui.engine.SpringBook, id: ui.Id, target: f32, token: ui.motion.Token, now_ns: u64) -> f32 {
+fn SpringBook.at(mut b: ui.engine.SpringBook, id: ui.Id, target: f32, token: ui.motion.Token, now_ns: u64) -> f32 { b.from(id, target, target, token, now_ns) }
+
+/// Like `at`, but a new one starts at `start`.
+fn SpringBook.from(mut b: ui.engine.SpringBook, id: ui.Id, start: f32, target: f32, token: ui.motion.Token, now_ns: u64) -> f32 {
     let i = match b.find(id) {
         .Some(i) => i
         .None => {
-            b.items.push(ui.engine.NamedSpring { id, track: ui.motion.Track.rest(target), seen: b.draw })
+            b.items.push(ui.engine.NamedSpring { id, track: ui.motion.Track.rest(start), seen: if start == target { b.draw } else { b.draw.wrapping_sub(1u64) } })
             b.items.len() - 1
         }
     }
