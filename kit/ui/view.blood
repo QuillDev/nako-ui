@@ -2439,6 +2439,13 @@ pub fn View.spring<Msg>(mut v: ui.View<Msg>, name: str, target: f32, token: ui.m
     v.springs.at(scope_id(v).child(name), target, token, v.now_ns)
 }
 
+/// `spring`, but the first draw to ask starts at `start`, for something that moves into place as it appears.
+pub fn View.spring_from<Msg>(mut v: ui.View<Msg>, name: str, start: f32, target: f32, token: ui.motion.Token) -> f32 {
+    v.memo.recording = .None
+    v.memo_poisoned = true
+    v.springs.from(scope_id(v).child(name), start, target, token, v.now_ns)
+}
+
 /// Interpolate the fixed width and/or height of the last node before placement.
 /// Fill and Hug remain constraints. Use the style's transition, or REFLOW by default.
 @budget(max_heap_allocs: 0)
