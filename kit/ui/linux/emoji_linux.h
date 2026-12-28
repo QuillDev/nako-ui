@@ -17,6 +17,13 @@ typedef struct {
     float      upem;
 } UiEmoji;
 
+// An emoji's picture: premultiplied BGRA, where it sits from the pen, and how far to scale it.
+typedef struct {
+    const uint8_t *pixels;
+    int            pitch, w, h, left, top;
+    float          scale;
+} UiEmojiPicture;
+
 // Scalars drawn as emoji without a variation selector (Unicode Emoji_Presentation, flags apart).
 static const uint32_t ui_emoji_ranges[][2] = {
         {0x231A,0x231B}, {0x23E9,0x23EC}, {0x23F0,0x23F0}, {0x23F3,0x23F3}, {0x25FD,0x25FE}, {0x2614,0x2615},
@@ -86,6 +93,9 @@ static uint32_t ui_emoji_len(const uint8_t *s, uint32_t len, uint32_t i) {
     }
 }
 
+#ifdef __ANDROID__
+#include "emoji_android.h"
+#else
 // Shapes the emoji s[at, at + n) into 'buf'. False when the font lacks it.
 static bool ui_emoji_shape(const UiEmoji *e, hb_buffer_t *buf, const uint8_t *s, uint32_t len, uint32_t at, uint32_t n) {
     hb_buffer_clear_contents(buf);
@@ -98,24 +108,10 @@ static bool ui_emoji_shape(const UiEmoji *e, hb_buffer_t *buf, const uint8_t *s,
     return count > 0u;
 }
 
-// The next emoji the font has from '*at' on; false when there is none.
-static bool ui_emoji_next(const UiEmoji *e, hb_buffer_t *buf, const uint8_t *s, uint32_t len, uint32_t *at, uint32_t *n) {
-    if (!e->hb || len > 0x7FFFFFFFu) return false;
-    // Every emoji has a byte of 0xE2 or more, which most text has none of.
-    uint32_t any = *at;
-    while (any < len && s[any] < 0xE2u) any++;
-    if (any == len) return false;
-    for (uint32_t i = *at, c = 0; i < len;) {
-        uint32_t m = ui_emoji_len(s, len, i);
-        if (m && ui_emoji_shape(e, buf, s, len, i, m)) { *at = i; *n = m; return true; }
-        i += m ? m : ui_emoji_step(s, len, i, &c);
-    }
-    return false;
-}
-
-// Loads glyph 'gid' in color at the size nearest 'px', and says how far to scale it.
-static bool ui_emoji_load(FT_Face face, uint32_t gid, float px, float *scale) {
-    *scale = 1.0f;
+// Loads glyph 'gid' in color at the size nearest 'px', and how far to scale it.
+static bool ui_emoji_load(const UiEmoji *e, uint32_t gid, float px, UiEmojiPicture *out) {
+    const FT_Face face = e->ft;
+    float scale = 1.0f;
     if (face->num_fixed_sizes > 0) {
         int best = 0;
         for (int i = 1; i < face->num_fixed_sizes; i++) {
@@ -124,10 +120,14 @@ static bool ui_emoji_load(FT_Face face, uint32_t gid, float px, float *scale) {
         }
         float size = (float)face->available_sizes[best].y_ppem / 64.0f;
         if (!(size > 0.0f) || FT_Select_Size(face, best) != 0) return false;
-        *scale = px / size;
+        scale = px / size;
     } else if (FT_Set_Char_Size(face, 0, (FT_F26Dot6)(px * 64.0f), 72, 72) != 0) return false;
-    return FT_Load_Glyph(face, gid, FT_LOAD_DEFAULT | FT_LOAD_COLOR | FT_LOAD_RENDER) == 0 &&
-        face->glyph->bitmap.pixel_mode == FT_PIXEL_MODE_BGRA && face->glyph->bitmap.buffer;
+    if (FT_Load_Glyph(face, gid, FT_LOAD_DEFAULT | FT_LOAD_COLOR | FT_LOAD_RENDER) != 0) return false;
+    const FT_GlyphSlot slot = face->glyph;
+    const FT_Bitmap *bm = &slot->bitmap;
+    if (bm->pixel_mode != FT_PIXEL_MODE_BGRA || !bm->buffer) return false;
+    *out = (UiEmojiPicture){ .pixels = bm->buffer, .pitch = bm->pitch, .w = (int)bm->width, .h = (int)bm->rows, .left = slot->bitmap_left, .top = slot->bitmap_top, .scale = scale };
+    return true;
 }
 
 static void ui_emoji_close(UiEmoji *e) {
@@ -156,9 +156,9 @@ static void ui_emoji_open(FT_Library lib, UiEmoji *e) {
         }
         if (m) FcPatternDestroy(m);
         FcPatternDestroy(pat);
-        float scale = 1.0f;
+        UiEmojiPicture picture;
         FT_UInt gid = e->ft && FT_HAS_COLOR(e->ft) ? FT_Get_Char_Index(e->ft, 0x1F600u) : 0u;
-        if (gid && ui_emoji_load(e->ft, gid, 16.0f, &scale)) {
+        if (gid && ui_emoji_load(e, gid, 16.0f, &picture)) {
             hb_face_t *face = hb_ft_face_create_referenced(e->ft);
             e->hb = hb_font_create(face);
             e->upem = (float)hb_face_get_upem(face);
@@ -166,4 +166,20 @@ static void ui_emoji_open(FT_Library lib, UiEmoji *e) {
         }
         if (!e->hb || !(e->upem > 0.0f)) ui_emoji_close(e);
     }
+}
+#endif
+
+// The next emoji the font has from '*at' on; false when there is none.
+static bool ui_emoji_next(const UiEmoji *e, hb_buffer_t *buf, const uint8_t *s, uint32_t len, uint32_t *at, uint32_t *n) {
+    if (!e->hb || len > 0x7FFFFFFFu) return false;
+    // Every emoji has a byte of 0xE2 or more, which most text has none of.
+    uint32_t any = *at;
+    while (any < len && s[any] < 0xE2u) any++;
+    if (any == len) return false;
+    for (uint32_t i = *at, c = 0; i < len;) {
+        uint32_t m = ui_emoji_len(s, len, i);
+        if (m && ui_emoji_shape(e, buf, s, len, i, m)) { *at = i; *n = m; return true; }
+        i += m ? m : ui_emoji_step(s, len, i, &c);
+    }
+    return false;
 }

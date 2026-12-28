@@ -22,6 +22,7 @@ UI_LINUX_DEP_LIB("freetype");
 #include FT_TRUETYPE_TABLES_H
 #include <hb.h>
 #include <hb-ft.h>
+#define UI_EMOJI_OWNER
 #include "emoji_linux.h"
 
 #define FONT_CACHE   96u
@@ -360,13 +361,11 @@ static const GlyphEntry *raster_emoji(UiText *t, uint32_t px_q4, uint32_t gid, u
     uint64_t key = ((uint64_t)((EMOJI_SLOT << 16) | px_q4) << 26) | ((uint64_t)(gid & 0xFFFFFFu) << 2) | (uint64_t)(subbin & 3u);
     GlyphEntry *e = find_glyph(t, key);
     if (!e || e->used) return e;
-    float k = 1.0f;
-    bool ok = ui_emoji_load(t->emoji.ft, gid, (float)px_q4 * 0.25f, &k);
-    const FT_GlyphSlot slot = t->emoji.ft->glyph;
-    const FT_Bitmap *bm = &slot->bitmap;
-    float left = (float)slot->bitmap_left * k + 0.25f * (float)subbin, top = -(float)slot->bitmap_top * k;
+    UiEmojiPicture bm = { .scale = 1.0f };
+    bool ok = ui_emoji_load(&t->emoji, gid, (float)px_q4 * 0.25f, &bm);
+    float k = bm.scale, left = (float)bm.left * k + 0.25f * (float)subbin, top = -(float)bm.top * k;
     int x0 = (int)floorf(left), y0 = (int)floorf(top);
-    int gw = ok ? (int)ceilf(left + (float)bm->width * k) - x0 : 0, gh = ok ? (int)ceilf(top + (float)bm->rows * k) - y0 : 0;
+    int gw = ok ? (int)ceilf(left + (float)bm.w * k) - x0 : 0, gh = ok ? (int)ceilf(top + (float)bm.h * k) - y0 : 0;
     if (gw <= 0 || gh <= 0 || gw > (int)GLYPH_MAX_PX || gh > (int)GLYPH_MAX_PX) {
         *e = (GlyphEntry){ .key = key, .used = true };
         return e;
@@ -380,14 +379,14 @@ static const GlyphEntry *raster_emoji(UiText *t, uint32_t px_q4, uint32_t gid, u
     float lin[256];
     for (uint32_t i = 0; i < 256u; i++) lin[i] = srgb_to_lin((uint8_t)i);
     for (int y = 0; y < gh; y++) {
-        float sy0 = fmaxf(((float)(y0 + y) - top) / k, 0.0f), sy1 = fminf(((float)(y0 + y + 1) - top) / k, (float)bm->rows);
+        float sy0 = fmaxf(((float)(y0 + y) - top) / k, 0.0f), sy1 = fminf(((float)(y0 + y + 1) - top) / k, (float)bm.h);
         for (int x = 0; x < gw; x++) {
-            float sx0 = fmaxf(((float)(x0 + x) - left) / k, 0.0f), sx1 = fminf(((float)(x0 + x + 1) - left) / k, (float)bm->width);
+            float sx0 = fmaxf(((float)(x0 + x) - left) / k, 0.0f), sx1 = fminf(((float)(x0 + x + 1) - left) / k, (float)bm.w);
             // The average of what this pixel covers, in linear light.
             float sum[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
             for (int v = (int)sy0; (float)v < sy1; v++) {
                 float hv = fminf(sy1, (float)v + 1.0f) - fmaxf(sy0, (float)v);
-                const uint8_t *row = bm->buffer + (ptrdiff_t)(bm->pitch >= 0 ? v : (int)bm->rows - 1 - v) * abs(bm->pitch);
+                const uint8_t *row = bm.pixels + (ptrdiff_t)(bm.pitch >= 0 ? v : bm.h - 1 - v) * abs(bm.pitch);
                 for (int u = (int)sx0; (float)u < sx1; u++) {
                     const uint8_t *p = row + u * 4;
                     if (!p[3]) continue;
