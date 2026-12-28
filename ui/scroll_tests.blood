@@ -29,9 +29,8 @@ test "the End key goes to the bottom of the tallest part" {
 
 priv fn strip_page(_s: u64, mut v: ui.View<u64>) {
     v.scroll("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.scroll("strip", ui.Box { w: .Fill, h: .Fixed(40.0), style: v.style(ui.Style { scroll_x: true }) }) { mut v =>
-            v.row("items", ui.Box { w: .Hug, h: .Fixed(40.0) }) { mut v => for i in 0..5u64 { v.col_ix(i, ui.Box.fixed(60.0, 40.0)) { mut _v => () } } }
-        }
+        strip(mut v, "strip", ui.Box { h: .Fixed(40.0) }) { mut v => for i in 0..5u64 { v.col_ix(i, ui.Box.fixed(60.0, 40.0)) { mut _v => () } } }
+        strip(mut v, "short", ui.Box { h: .Fixed(40.0) }) { mut v => v.col_ix(0, ui.Box.fixed(60.0, 40.0)) { mut _v => () } }
         v.rect("rest", ui.Box { h: .Fixed(400.0) })
     }
 }
@@ -79,4 +78,20 @@ priv fn swipe(y: f32) -> (u64, f32) {
 test "a finger that moves scrolls instead of pressing, unless it holds something that drags" {
     assert swipe(30.0) == (0, 20.0)
     assert swipe(60.0) == (10, 0.0)
+}
+
+/// Whether a finger moving at `y` is over a line that slides.
+priv fn slides_at(y: f32) -> bool {
+    let w = ui.Scene.open_as<u64>(1, 1, 64, 100.0, 100.0)
+    let state: u64 = 0
+    let shell = ui.FakeShell {}
+    let _ = w.step_outline_with(state, mut shell, ui.OutlineText {}, strip_page)
+    w.input_with(mut state, .Wheel { x: 50.0, y, dx: 5.0, dy: 0.0, precise: true, touch: true }, strip_page, { mut _s, move _m, move c => c })
+    over_strip(w)
+}
+
+test "a line takes sideways swipes only when more of it is hidden" {
+    assert slides_at(20.0)
+    assert !slides_at(60.0)
+    assert !slides_at(90.0)
 }

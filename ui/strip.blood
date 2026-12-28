@@ -1,0 +1,16 @@
+/// A line of things that slides sideways when there are more than fit.
+namespace nako.ui
+
+/// Lays `body` out in one line. `room` is how much of it shows, with the line's own gap, padding and alignment.
+@inline
+pub fn strip<Msg>(mut v: ui.View<Msg>, key: str, room: ui.Box, body: |mut ui.View<Msg>| -> ()) {
+    v.scroll(key, ui.Box { w: room.w, h: room.h, style: v.style(ui.Style { scroll_x: true }) }) { mut v =>
+        v.row("line", ui.Box { w: .Hug, ..room }) { mut v => body(mut v) }
+    }
+}
+
+/// Whether the pointer or finger is over a part that can slide sideways. An app that opens a drawer with a sideways swipe leaves these swipes alone.
+pub fn over_strip<Msg>(w: ui.Scene<Msg>) -> bool {
+    let .Some(range) = w.scroll_range(w.eph.pointer_x, w.eph.pointer_y) else { return false }
+    range.across && range.most > 0.0
+}
