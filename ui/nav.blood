@@ -27,7 +27,18 @@ pub fn Paper.nav_item<Msg>(mut p: Paper<Msg>, at: Spot, own: NavItem, move msg: 
 
 /// A few words side by side, one of them picked, such as Yes and No. The dark part slides over when another is picked. A screen reader says `label` before each.
 /// `icons` are 24-point paths that go before the words, one for each, or none. A skin shows only the words.
-pub struct Segments { pub label: str, pub words: Vec<str>, pub picked: u64, pub icons: Vec<str> = [] }
+/// `reach` is a bigger area around it that takes presses too, so a finger that lands beside it still picks the nearest one.
+pub struct Segments { pub label: str, pub words: Vec<str>, pub picked: u64, pub icons: Vec<str> = [], pub reach: Option<Spot> = .None }
+
+/// Where part `i` takes a press. The first and last go on to the ends of `reach`.
+fn Segments.press_spot(own: Segments, at: Spot, i: u64) -> Spot {
+    let w = (at.w - 6.0) / own.words.len().to_f32()
+    let one = spot(at.x + 3.0 + i.to_f32() * w, at.y + 3.0, w, at.h - 6.0)
+    let .Some(all) = own.reach else { return one }
+    let left = if i == 0 { all.x } else { one.x }
+    let right = if i + 1 == own.words.len() { all.x + all.w } else { one.x + one.w }
+    spot(left, all.y, right - left, all.h)
+}
 
 /// `messages` has one for each word.
 pub fn Paper.segments<Msg: std.Clone>(mut p: Paper<Msg>, at: Spot, own: Segments, messages: [Msg]) {
@@ -43,12 +54,10 @@ pub fn Paper.segments<Msg: std.Clone>(mut p: Paper<Msg>, at: Spot, own: Segments
         return
     }
     p.block(at, FILL, at.h / 2.0)
-    let w = (at.w - 6.0) / own.words.len().to_f32()
     p.slide(at, own)
     for i in 0..own.words.len() {
         let is_on = i == own.picked
-        let one = spot(at.x + 3.0 + i.to_f32() * w, at.y + 3.0, w, at.h - 6.0)
-        p.press(one, "${own.label}: ${own.words[i]}", one.h / 2.0, is_on, .None, messages[i].clone())
+        p.press(own.press_spot(at, i), "${own.label}: ${own.words[i]}", at.h / 2.0 - 3.0, is_on, .None, messages[i].clone())
     }
 }
 

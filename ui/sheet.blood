@@ -38,8 +38,9 @@ pub fn sheet<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, own: SheetFrame, mov
         v.rect("behind", ui.Box { h: .Fill, style: v.style(ui.Style { tab_stop: .Skip, opacity: sheet_shade(down, h), bg: .Some(own.dim), hover_bg: .Some(own.dim), pressed_bg: .Some(own.dim) }) })
         v.on_click(close.clone())
         v.decorative()
-        // Taller than the window by how far down it is, so the panel at its end goes under the edge.
-        v.col("place", ui.Box { h: .Fixed(h + down), justify: .End, pad: ui.Insets { left: 0.0, top: own.top, right: 0.0, bottom: 0.0 } }) { mut v =>
+        // Taller than the window by how far down it is, so the panel at its end goes under the edge. Its bottom border always does.
+        let edge = own.look.border_w
+        v.col("place", ui.Box { h: .Fixed(h + down + edge), justify: .End, pad: ui.Insets { left: 0.0, top: own.top, right: 0.0, bottom: 0.0 } }) { mut v =>
             let look = ui.Style { overlay: true, radii: .Some(ui.CornerRadii { tl: own.radius, tr: own.radius, br: 0.0, bl: 0.0 }), ..own.look }
             v.stack("panel", ui.Box { w: .Fixed(w), h: .Hug, style: v.style(look) }) { mut v =>
                 v.key(.Escape, ui.Mods {}, close.clone())
@@ -50,7 +51,7 @@ pub fn sheet<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, own: SheetFrame, mov
                     .Some(pulled(if now is .Hold(y) { .Some(y) } else { .None }))
                 }
                 v.decorative()
-                v.col("inside", ui.Box { h: .Hug, gap: own.gap, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: own.foot } }) { mut v =>
+                v.col("inside", ui.Box { h: .Hug, gap: own.gap, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: own.foot + edge } }) { mut v =>
                     v.row("handle", ui.Box { h: .Fixed(HANDLE_H), align: .End, justify: .Center }) { mut v =>
                         v.decorative()
                         v.rect("bar", ui.Box { w: .Fixed(36.0), h: .Fixed(4.0), style: v.style(ui.Style { bg: own.handle, radius: 2.0 }) })

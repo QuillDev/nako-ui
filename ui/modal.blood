@@ -38,15 +38,16 @@ pub fn Paper.modal<Msg: std.Clone>(mut p: Paper<Msg>, window: Spot, own: Modal, 
 pub fn is_phone(window: Spot) -> bool { window.w < 600.0 }
 
 /// A modal that is a sheet at the bottom of a phone. `keyboard` is how much of the window's bottom a phone's keyboard covers, and either kind stays clear of it.
+/// `under` is how far the real window goes on below `window`, such as behind a phone's gesture bar. The sheet fills it and puts nothing there.
 /// Draw the paper with `show_pulled`, keep `pull` from its last `pulled`, and forget it once closed. Everything drawn next is in window coordinates, like the rest of the paper.
-pub fn Paper.phone_modal<Msg: std.Clone>(mut p: Paper<Msg>, window: Spot, keyboard: f32, own: Modal, pull: Option<f32>, move close: Msg) -> Spot {
+pub fn Paper.phone_modal<Msg: std.Clone>(mut p: Paper<Msg>, window: Spot, keyboard: f32, own: Modal, pull: Option<f32>, move close: Msg, under: f32 = 0.0) -> Spot {
     // Reaches as far over the top as the keyboard covers, so its middle is the middle of what still shows.
-    if !is_phone(window) { return p.modal(spot(window.x, window.y - keyboard, window.w, window.h + keyboard), own, move close) }
+    if !is_phone(window) { return p.modal(spot(window.x, window.y - keyboard - under, window.w, window.h + keyboard + under * 2.0), own, move close) }
     let foot = keyboard + 16.0
     let body_h = std.f32.max(0.0, std.f32.min(own.body_h, window.h - foot - 56.0 - 38.0))
     let h = body_h + 56.0
     let top = window.y + window.h - foot - h
-    p.modal_layer = .Some(ModalLayer { start: p.regions.len(), close: .None, sheet: .Some(SheetLayer { top, h, foot, pull, close: move close }) })
+    p.modal_layer = .Some(ModalLayer { start: p.regions.len(), close: .None, sheet: .Some(SheetLayer { top, h, foot: foot + under, pull, close: move close }) })
     p.buttons = []
     p.fields = []
     p.hints = []
