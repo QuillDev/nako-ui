@@ -3,7 +3,7 @@ namespace gallery
 
 pub fn Gallery.draw(g: Gallery, mut v: ui.View<Msg>) {
     v.stack("gallery", ui.Box { h: .Fill }) { mut v =>
-        g.paper.show_pulled(mut v, { (key: str, text: str) -> Msg => Msg.Typed { key: key.clone(), text: text.clone() } }, { y => Msg.Pull(y) })
+        g.paper.show_pulled(mut v, { (key: str, text: str) -> Msg => Msg.Typed { key: key.clone(), text: text.clone() } }, { y => Msg.Pull(y) }, { _x, _y, _dx, _dy => .None })
         let at = g.controls
         if g.in_forms || g.is_loading || g.over.len() > 0 && g.over != "levels" || at.y < 0.0 || at.y + at.h > g.window.h { return }
         let t = g.theme()

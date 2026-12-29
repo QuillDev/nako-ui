@@ -23,7 +23,10 @@ struct Press<Msg> { at: Spot, label: str, msg: Msg, radius: f32, is_on: bool, ov
 /// `at` is all that can be clicked, and `room` where the text goes.
 struct Entry { at: Spot, room: Spot, key: str, label: str, text: str, look: Type }
 
-pub struct Region<Msg> { pub at: Spot, blocks_input: bool = false, blocks: Vec<Block>, words: Vec<Words>, presses: Vec<Press<Msg>>, entries: Vec<Entry>, slides: Vec<Slide>, spins: Vec<Spot> }
+@derive(Copy)
+struct Placed { at: Spot, image: Image, radius: f32, shown: f32 }
+
+pub struct Region<Msg> { pub at: Spot, blocks_input: bool = false, blocks: Vec<Block>, words: Vec<Words>, presses: Vec<Press<Msg>>, entries: Vec<Entry>, slides: Vec<Slide>, spins: Vec<Spot>, images: Vec<Placed> }
 
 /// A field that is showing, with the text it opens with.
 pub struct Shown { pub key: str, pub label: str, pub full: str, pub at: Spot }
@@ -55,7 +58,7 @@ pub struct Paper<Msg> { pub regions: Vec<Region<Msg>> = [], pub text: ui.TextSiz
     pub has_host_pictures: bool = false }
 
 /// Starts a region. What is added next goes in it, and shows only inside it.
-pub fn Paper.open<Msg>(mut p: Paper<Msg>, at: Spot) { p.regions.push(Region { at, blocks: [], words: [], presses: [], entries: [], slides: [], spins: [] }) }
+pub fn Paper.open<Msg>(mut p: Paper<Msg>, at: Spot) { p.regions.push(Region { at, blocks: [], words: [], presses: [], entries: [], slides: [], spins: [], images: [] }) }
 priv fn Paper.now<Msg>(p: Paper<Msg>) -> u64 { p.regions.len() - 1 }
 priv fn Paper.shows<Msg>(p: Paper<Msg>, at: Spot) -> bool { p.regions[p.now()].at.meets(at) }
 
@@ -111,6 +114,13 @@ pub fn Paper.bar<Msg>(mut p: Paper<Msg>, at: Spot) { p.mark(at, "\u{e003}${std.f
 pub fn Paper.loading_line<Msg>(mut p: Paper<Msg>, at: Spot, i: u64) {
     let part: [f32; 4] = [0.52, 0.38, 0.6, 0.45]
     p.bar(spot(at.x, at.y + (at.h - 14.0) / 2.0, at.w * part[i % 4], 14.0))
+}
+/// A window image that fills `at`, over the blocks and words of its region and under what can be pressed. `shown` fades it in.
+pub fn Paper.image<Msg>(mut p: Paper<Msg>, at: Spot, image: Image, radius: f32 = 0.0, shown: f32 = 1.0) {
+    if p.is_loading { p.bar(at); return }
+    if !p.shows(at) { return }
+    let i = p.now()
+    p.regions[i].images.push(Placed { at, image, radius, shown })
 }
 /// Something turning in the middle of `at`, for what has no shape to show yet.
 pub fn Paper.spinner<Msg>(mut p: Paper<Msg>, at: Spot, size: f32 = 28.0) {
@@ -211,6 +221,16 @@ priv fn loading_bar<Msg>(mut v: ui.View<Msg>, t: Theme, i: u64, own: Spot, whole
     }
 }
 
+/// One cut off at the top or left of its region hangs from the end of what is left.
+priv fn place_image<Msg>(mut v: ui.View<Msg>, t: Theme, i: u64, own: Spot, one: Placed) {
+    let (right, foot) = (one.at.x + one.at.w - own.x, one.at.y + one.at.h - own.y)
+    v.col_at("image", i, ui.Box { w: .Fixed(std.f32.max(1.0, right)), h: .Fill, align: .End }) { mut v =>
+        v.row("hang", ui.Box { w: .Fixed(one.at.w), h: .Fixed(std.f32.max(1.0, foot)), align: .End }) { mut v =>
+            one.image.draw(mut v, "picture", ui.Size { w: one.at.w, h: one.at.h }, one.radius, true, one.shown, .Some(t.color(FILL, 1.0)))
+        }
+    }
+}
+
 priv fn icon_strokes<Msg>(mut v: ui.View<Msg>, path: str, size: f32, ink: ui.Color) {
     let k = size / 24.0
     v.canvas_static("strokes", ui.Size { w: size, h: size }) { mut c =>
@@ -239,18 +259,19 @@ priv fn stroke_mark<Msg>(mut v: ui.View<Msg>, t: Theme, i: u64, own: Spot, w: Wo
 /// Hands every region to the kit, the first at the bottom. `typed` makes the message for a field from its key and its new text.
 /// A paper with a `phone_modal` needs `show_pulled` instead.
 pub fn Paper.show<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg) {
-    p.show_flat(mut v, typed)
+    p.show_flat(mut v, typed, { _x, _y, _dx, _dy => .None })
 }
-/// `show`, with the message for how far a finger holds an open sheet down.
-pub fn Paper.show_pulled<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg, pulled: (Option<f32>) -> Msg) {
-    if p.modal_layer is .Some(layer) && layer.sheet is .Some(own) { p.show_sheet(mut v, typed, pulled, layer.start, own); return }
-    p.show_flat(mut v, typed)
+/// `show`, with the message for how far a finger holds an open sheet down, and the one for scrolling over a modal, from where the pointer is in the window and how far it goes.
+/// A modal keeps scrolling from the page behind it, so what scrolls inside one needs `wheeled`.
+pub fn Paper.show_pulled<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg, pulled: (Option<f32>) -> Msg, wheeled: (f32, f32, f32, f32) -> Option<Msg>) {
+    if p.modal_layer is .Some(layer) && layer.sheet is .Some(own) { p.show_sheet(mut v, typed, pulled, wheeled, layer.start, own); return }
+    p.show_flat(mut v, typed, wheeled)
 }
 
-priv fn Paper.show_flat<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg) {
+priv fn Paper.show_flat<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg, wheeled: (f32, f32, f32, f32) -> Option<Msg>) {
     let end = p.regions.len()
     if p.modal_layer is .Some(layer) {
-        p.show_layer(mut v, typed, 0, layer.start, 0.0)
+        p.show_layer(mut v, typed, 0, layer.start, 0.0, false, wheeled)
         v.stack("modal", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: true }) }) { mut v =>
             v.describe_dialog()
             if layer.close is .Some(close) {
@@ -259,25 +280,25 @@ priv fn Paper.show_flat<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, type
                 v.on_click(close.clone())
                 v.decorative()
             }
-            p.show_layer(mut v, typed, layer.start, end, 0.0)
+            p.show_layer(mut v, typed, layer.start, end, 0.0, true, wheeled)
         }
-    } else { p.show_layer(mut v, typed, 0, end, 0.0) }
+    } else { p.show_layer(mut v, typed, 0, end, 0.0, false, wheeled) }
 }
 
-priv fn Paper.show_sheet<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg, pulled: (Option<f32>) -> Msg, start: u64, own: SheetLayer<Msg>) {
-    p.show_layer(mut v, typed, 0, start, 0.0)
+priv fn Paper.show_sheet<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg, pulled: (Option<f32>) -> Msg, wheeled: (f32, f32, f32, f32) -> Option<Msg>, start: u64, own: SheetLayer<Msg>) {
+    p.show_layer(mut v, typed, 0, start, 0.0, false, wheeled)
     let t = p.theme
     let look = ui.Style { blocks_input: true, bg: .Some(t.color(PAPER, 1.0)), border_w: 1.0, border: .Some(t.color(LINE, 1.0)) }
     let frame = SheetFrame { pull: own.pull, foot: own.foot, dim: t.color(SHADE, if t.is_dark { 0.64 } else { 0.32 }), handle: .Some(t.color(INK, 0.25)), look }
     v.stack("modal", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: true }) }) { mut v =>
         v.describe_dialog()
         sheet(mut v, "sheet", frame, own.close.clone(), { y => pulled(y) }) { mut v =>
-            v.stack("content", ui.Box { w: .Fill, h: .Fixed(own.h) }) { mut v => p.show_layer(mut v, typed, start, p.regions.len(), own.top) }
+            v.stack("content", ui.Box { w: .Fill, h: .Fixed(own.h) }) { mut v => p.show_layer(mut v, typed, start, p.regions.len(), own.top, true, wheeled) }
         }
     }
 }
 
-priv fn Paper.show_layer<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg, start: u64, end: u64, top: f32) {
+priv fn Paper.show_layer<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg, start: u64, end: u64, top: f32, is_modal: bool, wheeled: (f32, f32, f32, f32) -> Option<Msg>) {
     let t = p.theme
     let open_key: str = if p.draft is .Some(draft) { draft.key.clone() } else { "" }
     v.stack("paper", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -325,6 +346,7 @@ priv fn Paper.show_layer<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typ
                     }
                     // Finish the group's paint before stroke_mark opens its first child.
                     if !p.has_host_marks { for i in 0..one.words.len() { if mark_kind(one.words[i].text) == 2u8 { stroke_mark(mut v, t, i, one.at, one.words[i]) } } }
+                    for i in 0..one.images.len() { place_image(mut v, t, i, one.at, one.images[i]) }
                     for i in 0..one.spins.len() {
                         let at = one.spins[i]
                         v.col_at("spin", i, place(one.at, at)) { mut v => ui.kit.spinner(mut v, "turning", at.w, t.color(GREY, 1.0)) }
@@ -360,6 +382,7 @@ priv fn Paper.show_layer<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typ
                         v.end(move own)
                     }
                 }
+                if is_modal { v.on_input { move e => if e.kind is .Wheel { dx, dy, .. } && wheeled(e.rect.x + e.x, e.rect.y + e.y, dx, dy) is .Some(msg) { .Send(msg) } else { .Pass } } }
             }
         }
     }
