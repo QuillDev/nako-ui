@@ -1,4 +1,4 @@
-/// Linux window and text bindings. Desktop apps link the matching renderer host too.
+/// Desktop applications supply the window host.
 Package {
     name: "ui"
     caps: []
@@ -10,27 +10,5 @@ Package {
         Dep { name: "ui.render_plan" },
         Dep { name: "ui.tokens" },
     ]
-    ffi: .Some { value: Ffi {
-        symbols: ["blood_ui_*", "blood_mac_*", "blood_linux_*", "@indirect"]
-        common: Link { include_dirs: ["."] }
-        // Optional Linux desktop libraries emitted via ELF `.deplibs` (`UI_LINUX_DEP_LIB`) only
-        // when their headers exist via `__has_include`. `optional=<lib>` allowlists `.deplibs`
-        // entries without forcing `-l<lib>` on headless builds where the headers/libs are absent.
-        linux: Link {
-            c_sources: ["linux/shell_linux.c", "linux/native_linux.c", "linux/text_linux.c", "linux/a11y_linux.c", "linux/protocols_linux.c"]
-            include_dirs: ["linux", "linux/third_party", "mac"]
-            c_flags: ["-std=c23", "-I/usr/include/freetype2", "-I/usr/include/harfbuzz", "-I/usr/local/include"]
-            libs: [
-                "optional=wayland-client",
-                "optional=xkbcommon",
-                "optional=xcb",
-                "optional=xcb-randr",
-                "optional=harfbuzz",
-                "optional=fontconfig",
-                "optional=freetype",
-                "optional=dbus-1",
-            ]
-            ld_flags: ["-L/usr/local/lib", "-Wl,-rpath,/usr/local/lib"]
-        }
-    } }
+    ffi: Ffi { symbols: ["blood_ui_*", "blood_mac_*"] }
 }

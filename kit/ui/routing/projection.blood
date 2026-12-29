@@ -1,7 +1,7 @@
 namespace ui.engine
 
 /// A clip is none (`ui.Rect.zero()`), a rect with area, or this empty one, which hides everything;
-/// it is not all-zero, so `shaders.metal.inc`, `metal_mac.m` and `pkg/terminal` read it as a clip.
+/// it is not all-zero, so renderers read it as a clip.
 @budget(max_heap_allocs: 0)
 pub fn empty_clip() -> ui.Rect { ui.Rect { x: -1.0, y: -1.0, w: 0.0, h: 0.0 } }
 

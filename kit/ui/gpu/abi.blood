@@ -165,7 +165,7 @@ pub fn Color.from_packed_linear_premul(word: u32) -> ui.Color {
 
 namespace ui.engine
 
-/// One instanced quad as `mac/shaders.metal.inc` reads it: 80 bytes, 16-aligned, no padding.
+/// One instanced quad: 80 bytes, 16-aligned, no padding.
 @repr(C, nopad) @derive(abi.C, abi.Metal, Copy)
 pub struct QuadInst {
     /// x, y, w, h in points.
@@ -391,7 +391,7 @@ pub fn GlassKnobs.glass(style: ui.GlassStyle, radius: f32) -> ui.GlassKnobs {
 
 namespace ui.engine
 
-/// One instanced glyph from the CoreText atlas as `mac/shaders.metal.inc` reads it: 32 bytes.
+/// One instanced glyph from the CoreText atlas: 32 bytes.
 @repr(C, nopad) @derive(abi.C, abi.Metal, Copy)
 pub struct GlyphInst {
     /// x, y in physical pixels.
@@ -408,7 +408,7 @@ pub struct GlyphInst {
     clip_ix: u32
 }
 
-/// One instanced vector stroke as `mac/shaders.metal.inc` reads it: exactly 64 bytes. A straight line
+/// One instanced vector stroke: exactly 64 bytes. A straight line
 /// puts the control point at its midpoint; a quadratic Bézier puts it at the shoulder; a circle's
 /// arc carries its length in `end_w.w` and its visible window in `arc.xy`.
 ///
@@ -435,7 +435,7 @@ pub const STROKE_ARC: u32 = 2u32
 
 namespace ui
 
-/// `meta.z`: round caps/joins (`CAP_ROUND`), and dashed strokes (`CAP_DASH`, matching `shaders.metal.inc`).
+/// `meta.z`: round caps/joins (`CAP_ROUND`), and dashed strokes (`CAP_DASH`).
 pub const CAP_ROUND: u32 = 1u32
 pub const CAP_DASH: u32 = 16u32
 
@@ -553,7 +553,7 @@ pub fn normalize_clip_radii(r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
 
 namespace ui.engine
 
-/// One instanced Gouraud-shaded triangle as `mac/shaders.metal.inc` reads it: 64 bytes, 16-aligned,
+/// One instanced Gouraud-shaded triangle: 64 bytes, 16-aligned,
 /// no padding. Vertices are in points; per-vertex inks are linear-premultiplied sRGB.
 @repr(C, nopad) @derive(abi.C, abi.Metal, Copy)
 pub struct TriInst {
@@ -699,7 +699,7 @@ pub enum PixelOrder { Rgba8, Bgra8 }
 
 namespace ui.engine
 
-/// One instanced image quad as `mac/shaders.metal.inc` reads it: 64 bytes, 16-aligned, no padding.
+/// One instanced image quad: 64 bytes, 16-aligned, no padding.
 @repr(C, nopad) @derive(abi.C, abi.Metal, Copy)
 pub struct ImageInst {
     /// x, y, w, h in points.
@@ -741,7 +741,7 @@ pub struct FrameUniforms {
     frame_ix: u32
 }
 
-/// `mac/ui_types.h`, the C declarations of the types above with their layout asserts.
+/// `nako-native/window/host/shell/mac/ui_types.h`, the C declarations of the types above with their layout asserts.
 pub fn abi_c_header() -> str {
     let q: Option<ui.engine.QuadInst> = .None
     let t: Option<ui.engine.TriInst> = .None
@@ -765,7 +765,7 @@ pub fn abi_c_header() -> str {
     ])
 }
 
-/// `mac/ui_types.metal.inc`, the same layouts in Metal, which `mac/shaders.metal.inc` includes.
+/// The same layouts as Metal declarations.
 pub fn abi_metal_header() -> str {
     let q: Option<ui.engine.QuadInst> = .None
     let t: Option<ui.engine.TriInst> = .None
