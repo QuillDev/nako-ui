@@ -67,8 +67,7 @@ Black-and-white (plus custom accent) UI components for [Blood](https://github.co
 
 ## Use it
 
-- **Desktop, mobile, and WebAssembly apps:** Start with [Nako Native](https://github.com/QuillDev/nako-native), which pins Nako UI alongside the renderer and OS services.
-- **Browser-only Blood apps:** Add this repo as a submodule and depend on `nako.ui` and `nako.web`.
+For desktop, mobile and browser apps, start with [Nako Native](https://github.com/QuillDev/nako-native). It pins Nako UI alongside the renderer and OS services. The browser window and `nako.web` live there too.
 
 ## Develop
 
@@ -78,11 +77,12 @@ From the repository root with Blood 0.0.24:
 scripts/check.sh
 ```
 
-Build and preview the browser gallery locally:
+The shared gallery screens live in `gallery/`. Build the two standalone browser sites from the [Nako Native](https://github.com/QuillDev/nako-native#setup) repository after setup:
 
 ```sh
-scripts/build-web.sh gallery-web build/web/gallery
+scripts/build-wasm.sh gallery-wasm build/web/gallery
+scripts/build-wasm.sh examples/bill build/web/example
 python3 -m http.server --bind 127.0.0.1 --directory build/web 8000
 ```
 
-Bundled Inter font files in `web/page` are licensed under the SIL Open Font License.
+Open `/gallery/` or `/example/`.

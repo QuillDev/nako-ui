@@ -1,20 +1,13 @@
 # Changes to Blood's UI kit
 
-The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0.19 (MIT, see `LICENSE`). Built with 0.0.24. Native apps link `nako-renderer` through the hosts in `nako-native`.
+The shared kit uses Blood's `ui` and `ui.app` from 0.0.20 (MIT, see `LICENSE`). Built with 0.0.24. Native apps link `nako-renderer` through the hosts in `nako-native`.
 
+- Removed the old `ui.web` adapter and leftover WGSL. Browser windows, events and accessibility now use `nako-native/web-host`; the shaders come from `nako-renderer/browser`.
 - The Linux shell, its text engine shared with Android, and the common C headers and tests moved to `nako-native`. Removed unused Metal shader copies, shader wrappers and their parity script.
 
 - `ui/linux/` forwards partial image updates and uses the renderer’s damage bounds for XCB transfers. Expose and resize still present the whole window.
-- `web/js/render.js` shares its Canvas painters with other window hosts, accepts a per-window picture lookup and shows fallback letters while loading.
 - `ui/text/sizes.blood` is new: text sizes and line breaks from a table of character widths that the host measures.
-- `web/surface.blood` lays text out with those sizes.
-- `web/js/render.js` uses Inter, sits text on the baseline CSS would use, and draws four marks that aren't text: pictures with fallbacks, lines, icons and shimmering bars.
-- `web/js/host.js` takes the module from the app, draws again when asked, and can call a press off.
-- `web/js/window.js` hands out the module's exports. It and `render.js` are served as `blood-window.js` and `blood-render.js`.
 - Each `package.blood` drops the hosts and tests that aren't here.
-- `web/surface.blood`, `web/js/window.js` and `web/js/host.js` give a field's input the room its style leaves beside the text, and line it up on the side its style asks for.
-- `web/js/render.js` decodes pictures before they are drawn, and lets a host load one ahead of time.
-- `web/js/render.js` takes the color of loading bars from the app, and can fill a picture's shape with one color.
 - `ui/linux/`: the right and middle mouse buttons reach the app on Wayland and X11, not only the left one.
 - Files dragged from another app: `Window.file_drag` says where they are and `Window.take_drop` hands over the list they leave, on Wayland and X11 (`ui/window/core.blood`, `ui/host/abi.blood`, `ui/ui_host_abi_gen.h`, `ui/linux/`).
 - Windows without the system frame: `WindowKind.Standard` and `SurfaceMode.Standard` take `frame`, `Window.act` minimizes, maximizes, moves and resizes, and `Window.state` says how the window stands (`app/spec.blood`, `ui/window/core.blood`, `ui/host/abi.blood`, `ui/ui_host_abi.h`, `ui/ui_host_abi_gen.h`, `ui/linux/`).
@@ -28,7 +21,7 @@ The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0
 - Tab order: `Style.tab_stop` puts a control last or leaves it out, and a node with only `on_input` is no stop unless it asks to be (`ui/slab/slab.blood`, `ui/routing/routes.blood`, `ui/step.blood`, `ui/window/reserve.blood`). `FocusLook.Edge` gives such a node the blue ring (`ui/routing/projection.blood`).
 - The Android shell moved from `ui/android/` into `android_host`. The Blood package now handles surface changes, input and text calls alongside presentation. Linux and Android share `ui/linux/measure_linux.h`, split from the former wgpu file. Removed the Android callbacks and webgpu probe from the Linux adapter and updated the host, clip, smoke and web renderer comments.
 - The editor reads document text and revisions through the public accessors from Blood 0.0.23 (`doc/contract.blood`, `ui/editor.blood`, `ui/routing/ephemera.blood`).
-- Color emoji on Linux: runs draw emoji with the system's color font into a sheet of their own, and measure them by the same rules. Without such a font they stay ordinary text (`ui/linux/emoji_linux.h`, `ui/linux/text_linux.c`, `ui/linux/measure_linux.h`, `ui/linux/ui_linux.h`, `ui/linux/shaders.wgsl.inc`).
+- Color emoji on Linux: runs draw emoji with the system's color font into a sheet of their own, and measure them by the same rules. Without such a font they stay ordinary text (`ui/linux/emoji_linux.h`, `ui/linux/text_linux.c`, `ui/linux/measure_linux.h`, `ui/linux/ui_linux.h`).
 - Scrolled content is shown on whole pixels, and text that moved by whole pixels isn't loosened (`ui/routing/projection.blood`, `ui/routing/ephemera.blood`, `ui/window/core.blood`, `app/runner.blood`).
 - `ui/linux/`: shaped and measured lines are remembered, and the shell limits frame rate on CPU fallback (`ui/linux/text_linux.c`, `ui/linux/measure_linux.h`, `ui/linux/shell_linux.c`).
 - `Runner.focused` says whether a window has the keyboard without asking the desktop about its display (`app/runner.blood`).
@@ -38,11 +31,10 @@ The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0
 - `ui/package.blood` and `ui/linux/`: desktop builds use `native_linux.c` instead of wgpu. It passes the shell's native surface and font handles to `linux_host`, which prepares text, icons, image slots, clips and frames and writes headless PNGs (replacing `png_linux.h`). The adapter copies CPU fallback pixels to XCB or Wayland shared memory. Layout and text measurement can link without `linux_host`.
 - `ui/linux/input.blood` replaces `ui/ui_inbox.h` and handles keyboard, pointer, wheel and scripted headless events. `keyboard.blood` resolves live X11 remaps, `size.blood` computes window sizes and `access.blood` tracks optional AT-SPI changes. `shell_linux.c`, `shell_linux.h`, `ui_linux.h`, `wayland_linux.c`, `x11_linux.c` and `a11y_linux.c` use these exports. The package allows indirect calls for XKB case conversion and D-Bus notifications. Updated `ui/linux/AGENTS.md` for the renderer build.
 - `WindowHost.renderers`, `renderer` and `set_renderer` list what can draw here, say what drew a window, and pick one. Windows takes a new pick for windows opened later (`ui/host/abi.blood`, `ui/ui_host_abi.h`, `ui/ui_host_abi_gen.h`, `ui/linux/`, `android-host/`).
-- `web/js/window.js` can hand the module functions its packages import, such as a renderer's.
 - Updated `kit/` README and `AGENTS.md` package paths from upstream `pkg/` to `kit/`.
 - `Style.scroll_x` makes a `scroll` move sideways, for sideways wheels and fingers only (`ui/slab/slab.blood`, `ui/slab/layout.blood`, `ui/routing/routes.blood`, `ui/routing/projection.blood`, `ui/motion/morph.blood`, `ui/step.blood`).
 - `WHEEL_TOUCH` marks a scroll made by a finger that is down. It ends a press, and a control being dragged keeps the finger (`ui/window/core.blood`, `ui/ui_host_abi.h`, `ui/step.blood`).
-- `FieldSpec.secret` is for passwords. The frame, screen readers and input methods get one dot per character, and copy and cut do nothing. `SECRET` marks the field for hosts (`ui/view.blood`, `ui/field/input.blood`, `ui/slab/field.blood`, `ui/a11y.blood`, `ui/ui_host_abi.h`, `web/js/abi.js`, `web/js/abi_check.js`).
+- `FieldSpec.secret` is for passwords. The frame, screen readers and input methods get one dot per character, and copy and cut do nothing. `SECRET` marks the field for hosts (`ui/view.blood`, `ui/field/input.blood`, `ui/slab/field.blood`, `ui/a11y.blood`, `ui/ui_host_abi.h`).
 - `ImeCursor.active` is `IME_SECRET` in a password field, so a phone can open its password keyboard. Hosts that only check for zero need no change (`ui/host/abi.blood`, `ui/slab/field.blood`).
 - `Scene.arrow_focus` lets arrows move the keyboard to the nearest control and scroll it into view, for TV remotes. Off by default. `Scene.focus_into_view` does the same for one control, `Scene.scroll_into_view` only moves one scroller, and `Style.focus_ink` colors its ring (`ui/slab/slab.blood`, `ui/gpu/encode.blood`, `ui/routing/arrows.blood`, `ui/step.blood`, `ui/routing/projection.blood`, `ui/routing/routes.blood`).
 - `ui/linux/`: `Window.register_hotkey` and `unregister_hotkey` work on X11. The key is an X11 keycode, and registering fails when another app holds the combination. Wayland still refuses.

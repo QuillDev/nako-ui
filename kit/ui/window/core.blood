@@ -747,7 +747,7 @@ fn begin_hostless_dispatch<Msg: std.Clone>(
 }
 
 priv fn route_start_dispatch<Msg: std.Clone>(move d: RouteDriver, sh: ui.Window, mut w: ui.Scene<Msg>) -> (RouteDriver, Pump<Msg>) needs { ui.WindowHost } {
-    // Match ios.route and ui_web.Surface.step: drop backward EV_TICK without rewinding w.now_ns.
+    // Drop backward EV_TICK without rewinding w.now_ns.
     if d.ev.kind == EV_TICK && d.ev.t_ns < w.now_ns {
         d.stage = .Done
         d.flags = if !w.quit { RT_ALIVE } else { 0u8 }

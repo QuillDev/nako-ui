@@ -1,6 +1,6 @@
 /// Portable per-window session state wrapping `ui.Scene<Msg>` with a stable window id,
 /// monotonic tick guard, `ui.Wakeup` computation, and closure-friendly command-sink helpers.
-/// Zero `ui.WindowHost` dependency so desktop (`ui.app`), web (`ui.web`), iOS, and Android
+/// Zero `ui.WindowHost` dependency so desktop, browser, iOS, and Android
 /// can share it directly.
 namespace ui
 
