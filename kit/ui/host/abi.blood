@@ -391,9 +391,7 @@ pub fn pixel_order_raw(order: ui.PixelOrder) -> u64 {
     }
 }
 
-/// Unified native window host compiled against `pkg/ui/mac` on macOS, `pkg/ui/linux` on Linux,
-/// or `pkg/ui/win` on Windows. Capability-gated methods return `0` cleanly when the corresponding
-/// `CAP_*` bit is unset.
+/// Native window host. Capability-gated methods return `0` when the corresponding `CAP_*` bit is unset.
 @derive(abi.C)
 pub extern service WindowHost {
     // --- Core (implemented on macOS & Linux) ---

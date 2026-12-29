@@ -15,4 +15,4 @@ From the repository root, run `scripts/check.sh` (or `blood check kit/ui/`).
 - `kit/ui/gpu/abi.blood` + `kit/ui/host/abi.blood` + `kit/ui/window/shell.blood` + `kit/ui/window/display.blood` — the `@repr(C, nopad)` GPU ABI structs, single `encode_gpu` encoder (`IconRun` via `View.icon`/`View.system_symbol`, custom `GlassRim`/`CornerShape`/`Gradient`/`QUAD_FROST` optics, full `FACE_*` typography including `FACE_LIGHT` & `FACE_TABULAR_MONO`), and in-process `Window.open` (`SurfaceMode.{Standard,FloatingPanel,OverlayHud,Headless}`, `screenshot`, external textures via `ImageId.external`).
 - `kit/ui/inspect/audit.blood` — pure-Blood post-encode layout auditor (`audit_frame_panes`).
 - `kit/ui/canvas.blood` — strokes and their `Drift`, which phase 3 (`paint_live`) moves to each frame's time.
-- `kit/ui/linux/` & `kit/ui/mac/` — platform host sources kept in this kit. See `kit/ui/linux/AGENTS.md` for Linux host checks.
+- Native shells, their shared C headers and Linux host checks live in `nako-native`.

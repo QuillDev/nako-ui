@@ -1,6 +1,6 @@
 # `ui`
 
-Retained UI toolkit layered over `abi`, `ui.authority`, `ui.doc`, `ui.handoff`, `ui.render_plan`, and `ui.tokens` (`caps: []`). Namespaces: `ui`, `ui.engine`, `ui.kit`, `ui.motion`, `ui.canvas`, and `ui.ios` (runnable examples live in the nested `ui.examples` package). Native builds link the target OS host from `mac/`, `linux/`, or `win/`.
+Retained UI toolkit layered over `abi`, `ui.authority`, `ui.doc`, `ui.handoff`, `ui.render_plan`, and `ui.tokens` (`caps: []`). Namespaces: `ui`, `ui.engine`, `ui.kit`, `ui.motion`, `ui.canvas`, and `ui.ios` (runnable examples live in the nested `ui.examples` package). Native builds link the target OS host from `nako-native`.
 
 ## Key files
 
@@ -12,7 +12,6 @@ Retained UI toolkit layered over `abi`, `ui.authority`, `ui.doc`, `ui.handoff`, 
 - `host/abi.blood`, `window/core.blood`, `window/shell.blood`, `window/run.blood`, `ios/surface.blood` — `WindowHost` ABI, in-process `Window` shell, event-loop helpers, and UIKit host bridge
 - `inspect/tape.blood`, `inspect/test.blood` — headless host (`FakeShell`, `OutlineText`, `Tape`) and deterministic text metrics
 - `kit/` — reusable `ui.kit` widgets and widget tests
-- `mac/`, `linux/`, `win/`, `ios/` — native shells, renderers, shaders, and accessibility bridges (paired with `ui_host_abi.h`, `ui_host_abi_gen.h`, `ui_clips.h`, `ui_ime.h`)
 - `android/`, `app/`, `terminal/` — separate packages: Android surface driver (`ui.android`) with `AndroidApp.h` and C23 NDK host/Vulkan/JNI sources under `android/host/`, desktop pull-yield application runner (`ui.app`), and embeddable terminal pane widget library (`ui.terminal`)
 - `examples/` — separate package (`ui.examples`, `entry: "ui.smoke.main"`) with `smoke.blood`, `settings_profile.blood`, `motion_lab.blood`, and `motion_lab_views.blood`
 - [`AGENTS.md`](AGENTS.md) — package working notes
