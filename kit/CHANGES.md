@@ -10,7 +10,7 @@ The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0
 - `web/js/host.js` takes the module from the app, draws again when asked, and can call a press off.
 - `web/js/window.js` hands out the module's exports. It and `render.js` are served as `blood-window.js` and `blood-render.js`.
 - Each `package.blood` drops the hosts and tests that aren't here.
-- `web/surface.blood`, `web/js/window.js` and `web/js/host.js` give a field's input the room its style leaves beside the text.
+- `web/surface.blood`, `web/js/window.js` and `web/js/host.js` give a field's input the room its style leaves beside the text, and line it up on the side its style asks for.
 - `web/js/render.js` decodes pictures before they are drawn, and lets a host load one ahead of time.
 - `web/js/render.js` takes the color of loading bars from the app, and can fill a picture's shape with one color.
 - `ui/linux/`: the right and middle mouse buttons reach the app on Wayland and X11, not only the left one.

@@ -359,7 +359,10 @@ priv fn finish_step<Msg>(mut s: Surface<Msg>, key_sel_changed: bool) -> FrameHea
             node.y = hit.at.y
             node.w = hit.at.w
             node.h = hit.at.h
-            if sem.role is .TextField { node.pad = field_insets(s.win.slab.v, hit.id) }
+            if sem.role is .TextField {
+                node.pad = field_insets(s.win.slab.v, hit.id)
+                node.reserved = field_align(s.win.slab.v, hit.id)
+            }
             node.flags = if hit.overlay { node.flags | CTRL_OVERLAY } else { node.flags & (255u8 ^ CTRL_OVERLAY) }
             if node.id == s.win.eph.focus.bits { focus_in_controls = true }
             s.controls.push(node)
@@ -730,6 +733,17 @@ priv fn field_insets<Msg>(v: ui.View<Msg>, id: ui.Id) -> u32 {
         return left.to_u32() | (right.to_u32() << 16u32)
     }
     0u32
+}
+
+/// Which side a field's own style lines its text up on: 0 left, 1 center, 2 right.
+priv fn field_align<Msg>(v: ui.View<Msg>, id: ui.Id) -> u16 {
+    for field in v.fields {
+        if field.id != id { continue }
+        let slot = v.decl.style[field.node.to_u64()].to_u64()
+        if slot >= v.decl.styles.len() { return 0u16 }
+        return match v.decl.styles[slot].font.align { .Left => 0u16, .Center => 1u16, .Right => 2u16 }
+    }
+    0u16
 }
 
 /// Validates `id`, `basis`, and UTF-8 byte offsets against the latest staged or presented

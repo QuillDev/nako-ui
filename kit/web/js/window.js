@@ -172,6 +172,7 @@ export async function openWindow(bytes, width, height, reduced, imports = {}) {
         posInSet: d.getUint32(A11Y.posInSet, true),
         setSize: d.getUint32(A11Y.setSize, true),
         insets: [d.getUint16(A11Y.pad, true) / 16, d.getUint16(A11Y.pad + 2, true) / 16],
+        align: ['left', 'center', 'right'][d.getUint16(A11Y.reserved, true)] ?? 'left',
         value: decoder.decode(new Uint8Array(buffer, planes.names.ptr + vat, vlen)),
         name: decoder.decode(new Uint8Array(buffer, planes.names.ptr + at, len)),
         rect: new Float32Array(buffer, p + A11Y.x, 4).slice(),

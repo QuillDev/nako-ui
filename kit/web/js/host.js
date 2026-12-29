@@ -607,6 +607,7 @@ export function semantics(access, accessOverlay, send, commit, getPointerMode = 
           if (b.readOnly !== readOnly) b.readOnly = readOnly
           const [left, right] = c.insets ?? [0, 0]
           b.style.padding = `0 ${right}px 0 ${left}px`
+          b.style.textAlign = c.align ?? 'left'
         }
         if (b.ariaLabel !== c.name) b.ariaLabel = c.name
         if (input) b.syncEditor(c, frame)
