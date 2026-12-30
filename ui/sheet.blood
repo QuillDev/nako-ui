@@ -30,7 +30,7 @@ fn sheet_shade(down: f32, window: f32) -> f32 { if window > 0.0 { std.num.clamp(
 
 /// Escape, a press outside or a pull sends `close`. `pulled` keeps `pull`.
 @inline
-pub fn sheet<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, own: SheetFrame, move close: Msg, pulled: |Option<f32>| -> Msg, body: |mut ui.View<Msg>| -> ()) {
+pub fn sheet<Msg: std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, own: SheetFrame, move close: Msg, pulled: |Option<f32>| -> Msg, body: |mut ui.View<Msg>| -> ()) {
     let (w, h) = (v.width(), v.height())
     v.stack(key, ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, clip_children: true, blocks_input: own.look.blocks_input }) }) { mut v =>
         let down = std.num.max(v.spring_from("down", h, own.pull ?? 0.0, if own.pull is .Some(_) { HELD } else { ui.motion.GLIDE }), 0.0)

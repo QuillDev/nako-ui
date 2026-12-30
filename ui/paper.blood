@@ -263,7 +263,7 @@ pub fn Paper.show<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (st
 }
 /// `show`, with the message for how far a finger holds an open sheet down, and the one for scrolling over a modal, from where the pointer is in the window and how far it goes.
 /// A modal keeps scrolling from the page behind it, so what scrolls inside one needs `wheeled`.
-pub fn Paper.show_pulled<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg, pulled: (Option<f32>) -> Msg, wheeled: (f32, f32, f32, f32) -> Option<Msg>) {
+pub fn Paper.show_pulled<Msg: std.Clone + std.Storable>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg, pulled: (Option<f32>) -> Msg, wheeled: (f32, f32, f32, f32) -> Option<Msg>) {
     if p.modal_layer is .Some(layer) && layer.sheet is .Some(own) { p.show_sheet(mut v, typed, pulled, wheeled, layer.start, own); return }
     p.show_flat(mut v, typed, wheeled)
 }
@@ -285,7 +285,7 @@ priv fn Paper.show_flat<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, type
     } else { p.show_layer(mut v, typed, 0, end, 0.0, false, wheeled) }
 }
 
-priv fn Paper.show_sheet<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg, pulled: (Option<f32>) -> Msg, wheeled: (f32, f32, f32, f32) -> Option<Msg>, start: u64, own: SheetLayer<Msg>) {
+priv fn Paper.show_sheet<Msg: std.Clone + std.Storable>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg, pulled: (Option<f32>) -> Msg, wheeled: (f32, f32, f32, f32) -> Option<Msg>, start: u64, own: SheetLayer<Msg>) {
     p.show_layer(mut v, typed, 0, start, 0.0, false, wheeled)
     let t = p.theme
     let look = ui.Style { blocks_input: true, bg: .Some(t.color(PAPER, 1.0)), border_w: 1.0, border: .Some(t.color(LINE, 1.0)) }

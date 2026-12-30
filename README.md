@@ -71,7 +71,7 @@ For desktop, mobile and browser apps, start with [Nako Native](https://github.co
 
 ## Develop
 
-From the repository root with Blood 0.0.24:
+From the repository root with Blood 0.0.27:
 
 ```sh
 scripts/check.sh

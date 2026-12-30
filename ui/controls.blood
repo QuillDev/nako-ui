@@ -54,7 +54,7 @@ pub fn press_over<Msg>(mut v: ui.View<Msg>, key: str, label: str, room: ui.Box, 
 
 /// A `press` that hands `send` where it is, for one that opens a menu beside itself.
 @inline
-pub fn press_at<Msg>(mut v: ui.View<Msg>, key: str, label: str, room: ui.Box, look: ui.Style, enabled: bool, send: |ui.Rect| -> Msg, body: |mut ui.View<Msg>| -> ()) {
+pub fn press_at<Msg: std.Storable>(mut v: ui.View<Msg>, key: str, label: str, room: ui.Box, look: ui.Style, enabled: bool, send: |ui.Rect| -> Msg, body: |mut ui.View<Msg>| -> ()) {
     v.stack(key, ui.Box { w: room.w, h: room.h, style: v.style(ui.Style { opacity: look.opacity }) }) { mut v =>
         v.row("hit", ui.Box { h: .Fill, style: v.style(ui.Style { tab_stop: if enabled { .Stop } else { .Skip }, pad: ui.Insets.all(0.0), opacity: if enabled { 1.0 } else { OFF }, ..look }) }) { mut v => v.describe(if enabled { 0 } else { ui.DISABLED }, label) }
         if enabled { v.on_input { move e => if presses(e) { .Send(send(e.rect)) } else { .Pass } } }
