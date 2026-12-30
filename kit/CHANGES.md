@@ -1,6 +1,8 @@
 # Changes to Blood's UI kit
 
-The shared kit uses Blood's `ui` and `ui.app` from 0.0.20 (MIT, see `LICENSE`). Built with 0.0.24. Native apps link `nako-renderer` through the hosts in `nako-native`.
+The shared kit uses Blood's `ui` and `ui.app` from 0.0.20 (MIT, see `LICENSE`). Built with 0.0.27. Native apps link `nako-renderer` through the hosts in `nako-native`.
+
+- `View.memo`, `memo_bytes`, `memo_prefixed`, `col_rev` and `row_rev` require `Msg: std.Storable` to pass the view to a mutable callback (`ui/slab/memo.blood`, `ui/view.blood`).
 
 - Removed the old `ui.web` adapter and leftover WGSL. Browser windows, events and accessibility now use `nako-native/web-host`; the shaders come from `nako-renderer/browser`.
 - The Linux shell, its text engine shared with Android, and the common C headers and tests moved to `nako-native`. Removed unused Metal shader copies, shader wrappers and their parity script.
