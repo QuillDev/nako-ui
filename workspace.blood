@@ -1,5 +1,5 @@
 /// Shared components, the UI kit and the gallery.
 Workspace {
     members: ["ui", "gallery", "kit/*"]
-    toolchain: "0.0.27"
+    toolchain: "0.0.30"
 }
