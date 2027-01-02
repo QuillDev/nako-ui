@@ -1,6 +1,6 @@
 # Changes to Blood's UI kit
 
-The shared kit uses Blood's `ui` and `ui.app` from 0.0.20 (MIT, see `LICENSE`). Built with 0.0.27. Native apps link `nako-renderer` through the hosts in `nako-native`.
+The shared kit uses Blood's `ui` and `ui.app` from 0.0.20 (MIT, see `LICENSE`). Built with 0.0.30. Native apps link `nako-renderer` through the hosts in `nako-native`.
 
 - `View.memo`, `memo_bytes`, `memo_prefixed`, `col_rev` and `row_rev` require `Msg: std.Storable` to pass the view to a mutable callback (`ui/slab/memo.blood`, `ui/view.blood`).
 
